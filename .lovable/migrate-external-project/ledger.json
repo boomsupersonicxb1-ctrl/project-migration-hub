@@ -1,0 +1,117 @@
+{
+  "source": "code-archive",
+  "capabilities": [
+    {
+      "capability": "code",
+      "source": "React/Vite app, Three.js and MapLibre",
+      "outcome": "migrate",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "schema",
+      "source": "No database calls or schema in application or standalone HTML",
+      "outcome": "not applicable",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "records",
+      "source": "Nine bundled demo flights; no stored record reads/writes",
+      "outcome": "preserve",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "auth identities",
+      "source": "No sign-in, identity or profile code",
+      "outcome": "not applicable",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "authorization",
+      "source": "Public tracker only",
+      "outcome": "preserve",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "uploaded file bytes",
+      "source": "No bundled binary media; procedural aircraft only",
+      "outcome": "not applicable",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "external providers",
+      "source": "ADS-B lol squawk endpoints and OpenFreeMap dark tiles",
+      "outcome": "OpenFreeMap rendered; fixed ADS-B feeds requested through server function to avoid browser CORS; actual provider exercised (live aircraft observed and demo fallback observed).",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "public endpoints",
+      "source": "Standalone /Squawk3D_by_Runway_Report.html",
+      "outcome": "preserve",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "callbacks",
+      "source": "None in inspected source",
+      "outcome": "not applicable",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "webhooks",
+      "source": "None in inspected source",
+      "outcome": "not applicable",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "schedules",
+      "source": "Browser-only 60-second feed polling and animation loop",
+      "outcome": "Preserved 60-second browser poll with cleanup, animation, replay and Follow; timer implementation inspected, full minute interval not elapsed during browser check.",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "secrets",
+      "source": "No environment variables or keyed calls",
+      "outcome": "not applicable",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "cutover",
+      "source": "No published domain or external callers configured in archive",
+      "outcome": "pending",
+      "status": "pending",
+      "next_action": "Publish when ready"
+    },
+    {
+      "capability": "verification",
+      "source": "Map, selection, replay, 3D, follow, isolate, clipboard, mobile, feed fallback",
+      "outcome": "Browser checked desktop/mobile, globe, real provider fallback, zoom buttons/wheel, selection, replay, 3D, Follow, Isolate, copy, close and standalone redirect; flight tests passed. No production publish performed.",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "optional GLB models",
+      "source": "README describes future GLB files; no loader or model bytes provided",
+      "outcome": "preserve procedural models",
+      "status": "verified",
+      "next_action": ""
+    },
+    {
+      "capability": "unavailable information",
+      "source": "Source displays aircraft age \u2014, ACARS No messages and ATC No feed",
+      "outcome": "preserve",
+      "status": "verified",
+      "next_action": ""
+    }
+  ]
+}

@@ -30,6 +30,18 @@
  */
 
 @theme inline {
+  --color-night: oklch(0.13 0.02 258);
+  --color-ink: oklch(0.956 0.02 255);
+  --color-dim: oklch(0.708 0.048 255);
+  --color-emergency: oklch(0.65 0.24 22);
+  --color-warning: oklch(0.805 0.167 73);
+  --color-live: oklch(0.882 0.23 151);
+  --color-glass: oklch(0.208 0.039 257 / 60%);
+  --color-hud: oklch(0.208 0.039 257 / 62%);
+  --color-soft: oklch(0.902 0.033 255);
+  --color-share: oklch(0.671 0.166 245);
+  --color-share-deep: oklch(0.52 0.157 253);
+  --shadow-hud: 0 20px 60px oklch(0 0 0 / 67%);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -152,5 +164,14 @@
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
+    margin: 0;
   }
+}
+
+.maplibregl-canvas { touch-action: none; }
+@media (max-height: 740px) {
+  .flight-hud { max-height: calc(100dvh - 124px); overflow-y: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; }
 }

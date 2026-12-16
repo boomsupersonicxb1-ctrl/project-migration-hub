@@ -28,3 +28,12 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Application rules
+- Keep the source Squawk3D tracker in `src/components/FlightTracker.tsx`, lazy-loaded behind ClientOnly, because MapLibre and Three.js require browser rendering.
+- Keep flight normalization and geographic calculations in `src/lib`, reference dictionaries in `src/data`, and aircraft rendering in `src/three` to preserve the source separation.
+- Use the existing ADS-B lol and OpenFreeMap providers, with explicit demo fallback; this app has no accounts or persisted application data.
+- Preserve the target TanStack package versions during source imports to maintain platform compatibility.
+- Serve MapLibre's package worker from `public/maplibre-worker.mjs` because bundled worker URLs are unreliable in preview; refresh it if MapLibre changes.
+- Use the vertical-perspective globe projection at every zoom so spherical aircraft meshes remain aligned at close range.
+- Fetch the two fixed public emergency feeds through `flights.functions.ts` to avoid provider browser-origin restrictions without exposing arbitrary proxy URLs.

@@ -10,33 +10,44 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as Squawk3D_by_Runway_ReportDothtmlRouteImport } from './routes/Squawk3D_by_Runway_Report[.]html'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const Squawk3D_by_Runway_ReportDothtmlRoute =
+  Squawk3D_by_Runway_ReportDothtmlRouteImport.update({
+    id: '/Squawk3D_by_Runway_Report.html',
+    path: '/Squawk3D_by_Runway_Report.html',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/Squawk3D_by_Runway_Report.html': typeof Squawk3D_by_Runway_ReportDothtmlRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/Squawk3D_by_Runway_Report.html': typeof Squawk3D_by_Runway_ReportDothtmlRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/Squawk3D_by_Runway_Report.html': typeof Squawk3D_by_Runway_ReportDothtmlRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/Squawk3D_by_Runway_Report.html'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/Squawk3D_by_Runway_Report.html'
+  id: '__root__' | '/' | '/Squawk3D_by_Runway_Report.html'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  Squawk3D_by_Runway_ReportDothtmlRoute: typeof Squawk3D_by_Runway_ReportDothtmlRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +59,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/Squawk3D_by_Runway_Report.html': {
+      id: '/Squawk3D_by_Runway_Report.html'
+      path: '/Squawk3D_by_Runway_Report.html'
+      fullPath: '/Squawk3D_by_Runway_Report.html'
+      preLoaderRoute: typeof Squawk3D_by_Runway_ReportDothtmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  Squawk3D_by_Runway_ReportDothtmlRoute: Squawk3D_by_Runway_ReportDothtmlRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
