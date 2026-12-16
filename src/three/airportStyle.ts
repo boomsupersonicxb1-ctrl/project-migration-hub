@@ -1,40 +1,77 @@
-import type { AddLayerObject, Map } from 'maplibre-gl';
+import type { AddLayerObject, GeoJSONSource, Map } from 'maplibre-gl';
+import type { FeatureCollection, LineString } from 'geojson';
+import aeroways from '@/data/airport-aeroways.json';
+import { activeAirportTargets, runwayLights } from '@/lib/airport-overlays';
+import type { Flight } from '@/lib/flights';
 
-/** Styling uses real OpenMapTiles aeroway geometry, not generated airport imagery. */
+/** High-zoom OpenFreeMap aeroways retained for regional zooms where tiles omit detail. */
 export function styleAirports(map: Map): void {
-  const style = map.getStyle();
-  if (!style.sources['openmaptiles']) return;
-  // Above all base aeroways: the style contains earlier symbol layers and later
-  // opaque runway fills, which would otherwise cover our lights and markings.
+  if (!map.getStyle().sources['openmaptiles']) return;
   const add = (layer: AddLayerObject) => { if (!map.getLayer(layer.id)) map.addLayer(layer); };
-  const lines = (kind: string) => ['all', ['==', ['get', 'class'], kind], ['==', ['geometry-type'], 'LineString']];
-  const line = (id: string, kind: string, paint: Record<string, unknown>, minzoom = 12) => add({
-    id, type: 'line', source: 'openmaptiles', 'source-layer': 'aeroway', minzoom,
-    filter: lines(kind), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint,
+  const geometry = aeroways as FeatureCollection<LineString>;
+  const lights = runwayLights(geometry);
+  map.addSource('sq-regional-aeroways', { type: 'geojson', data: geometry, maxzoom: 18, tolerance: 0 });
+  map.addSource('sq-runway-lights', { type: 'geojson', data: lights.markers });
+  map.addSource('sq-approach-lights', { type: 'geojson', data: lights.approaches });
+  map.addSource('sq-active-airports', { type: 'geojson', data: activeAirportTargets([]) });
+  const width = (a: number, b: number) => ['interpolate', ['linear'], ['zoom'], 8, a, 18, b];
+  const line = (id: string, kind: string, paint: Record<string, unknown>, regional = false) => add({
+    id, type: 'line', source: regional ? 'sq-regional-aeroways' : 'openmaptiles',
+    ...(regional ? { maxzoom: 12 } : { 'source-layer': 'aeroway' }), minzoom: 8,
+    filter: ['all', ['==', ['get', 'class'], kind], ['==', ['geometry-type'], 'LineString']],
+    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint,
   } as AddLayerObject);
   for (const kind of ['apron', 'runway', 'taxiway', 'helipad']) add({
     id: `sq-${kind}-fill`, type: 'fill', source: 'openmaptiles', 'source-layer': 'aeroway', minzoom: 11,
     filter: ['all', ['==', ['get', 'class'], kind], ['==', ['geometry-type'], 'Polygon']],
     paint: { 'fill-color': kind === 'apron' ? '#152330' : '#0a111a', 'fill-opacity': 0.96 },
   });
-  const width = (a: number, b: number) => ['interpolate', ['exponential', 1.5], ['zoom'], 12, a, 18, b];
-  line('sq-runway-asphalt', 'runway', { 'line-color': '#090f17', 'line-width': width(3, 70) }, 11);
-  line('sq-runway-markings', 'runway', { 'line-color': '#eef6ff', 'line-width': width(0.5, 2), 'line-dasharray': [4, 4], 'line-opacity': 0.9 });
-  line('sq-taxiway-asphalt', 'taxiway', { 'line-color': '#0a111a', 'line-width': width(2, 18) });
-  line('sq-taxiway-blue-glow', 'taxiway', { 'line-color': '#238aff', 'line-width': width(3, 24), 'line-blur': 4, 'line-opacity': 0.65 });
-  for (const side of [-1, 1]) line(`sq-taxiway-edge-${side}`, 'taxiway', {
-    'line-color': '#43baff', 'line-width': width(0.7, 2), 'line-offset': width(side * 1, side * 8),
-    'line-dasharray': [0.4, 4], 'line-opacity': 0.95,
-  }, 14);
-  line('sq-taxiway-yellow-glow', 'taxiway', { 'line-color': '#ffcf32', 'line-width': width(2, 8), 'line-blur': 3, 'line-opacity': 0.7 });
-  line('sq-taxiway-centerline', 'taxiway', { 'line-color': '#ffe36a', 'line-width': width(0.6, 1.5), 'line-opacity': 1 });
-  // Decorative stop-bar treatment, not an authoritative chart of operational hold-short positions.
-  line('sq-holdshort', 'taxiway', { 'line-color': '#ff3b42', 'line-width': width(1, 9), 'line-dasharray': [0.12, 30], 'line-opacity': 0.85 }, 16);
-  add({
-    id: 'sq-airport-buildings', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
-    paint: {
-      'fill-extrusion-color': '#293e50', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
-      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.85,
-    },
+  for (const regional of [false, true]) {
+    const prefix = regional ? 'sq-regional' : 'sq';
+    line(`${prefix}-runway-asphalt`, 'runway', { 'line-color': '#090f17', 'line-width': width(3, 70) }, regional);
+    line(`${prefix}-taxiway-asphalt`, 'taxiway', { 'line-color': '#0a111a', 'line-width': width(2, 18) }, regional);
+    for (const kind of ['runway', 'taxiway']) {
+      const runway = kind === 'runway';
+      line(`${prefix}-${kind}-bloom`, kind, { 'line-color': runway ? '#42eaff' : '#ffc340', 'line-width': width(runway ? 10 : 7, runway ? 30 : 20), 'line-blur': 7, 'line-opacity': 0.85 }, regional);
+      line(`${prefix}-${kind}-halo`, kind, { 'line-color': runway ? '#98f7ff' : '#ffe49b', 'line-width': width(runway ? 5 : 3, runway ? 10 : 6), 'line-blur': 2.5, 'line-opacity': 0.95 }, regional);
+      line(`${prefix}-${kind}-core`, kind, { 'line-color': runway ? '#ffffff' : '#fff2b4', 'line-width': width(runway ? 1.8 : 1.1, runway ? 2.8 : 1.7), 'line-opacity': 1, ...(runway ? { 'line-dasharray': [4, 3] } : {}) }, regional);
+    }
+    for (const side of [-1, 1]) line(`${prefix}-taxiway-edge-${side}`, 'taxiway', {
+      'line-color': '#39d6ff', 'line-width': width(1, 2.5), 'line-offset': width(side * 1.5, side * 8),
+      'line-dasharray': [0.3, 4], 'line-opacity': 1,
+    }, regional);
+  }
+  add({ id: 'sq-approach-bloom', type: 'line', source: 'sq-approach-lights', minzoom: 8,
+    paint: { 'line-color': '#7effdb', 'line-width': width(6, 10), 'line-blur': 4, 'line-opacity': 0.85 } } as AddLayerObject);
+  add({ id: 'sq-approach-core', type: 'line', source: 'sq-approach-lights', minzoom: 8,
+    paint: { 'line-color': '#eefff7', 'line-width': width(1.5, 3), 'line-dasharray': [0.3, 3], 'line-opacity': 1 } } as AddLayerObject);
+  for (const bloom of [true, false]) add({
+    id: bloom ? 'sq-threshold-bloom' : 'sq-threshold-markers', type: 'circle', source: 'sq-runway-lights', minzoom: 8,
+    paint: { 'circle-color': ['get', 'color'], 'circle-radius': width(bloom ? 8 : 2.5, bloom ? 15 : 5),
+      'circle-blur': bloom ? 0.85 : 0.1, 'circle-opacity': bloom ? 0.8 : 1, 'circle-pitch-alignment': 'map' },
+  } as AddLayerObject);
+  add({ id: 'sq-airport-buildings', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
+    paint: { 'fill-extrusion-color': '#293e50', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
+      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.85 } });
+  for (const bloom of [true, false]) add({
+    id: bloom ? 'sq-diversion-bloom' : 'sq-diversion-rings', type: 'circle', source: 'sq-active-airports', minzoom: 8,
+    paint: { 'circle-radius': bloom ? 29 : 23, 'circle-color': ['get', 'color'], 'circle-opacity': bloom ? 0.2 : 0,
+      'circle-blur': bloom ? 0.8 : 0, 'circle-stroke-width': bloom ? 0 : 2.5,
+      'circle-stroke-color': ['get', 'color'], 'circle-stroke-opacity': 0.95 },
   });
+  add({ id: 'sq-diversion-label', type: 'symbol', source: 'sq-active-airports', minzoom: 8,
+    layout: { 'text-field': ['get', 'code'], 'text-size': 12, 'text-offset': [0, 3], 'text-allow-overlap': true },
+    paint: { 'text-color': '#fff0ce', 'text-halo-color': '#08131e', 'text-halo-width': 2 } });
+}
+
+export function updateAirportTargets(map: Map, flights: Pick<Flight, 'dest' | 'squawk'>[]): void {
+  (map.getSource('sq-active-airports') as GeoJSONSource | undefined)?.setData(activeAirportTargets(flights));
+}
+
+export function pulseAirportTargets(map: Map, elapsed: number, animate: boolean): void {
+  if (!map.getLayer('sq-diversion-rings')) return;
+  const phase = animate ? (elapsed % 2.4) / 2.4 : 0.25;
+  map.setPaintProperty('sq-diversion-rings', 'circle-radius', 20 + phase * 20);
+  map.setPaintProperty('sq-diversion-rings', 'circle-stroke-opacity', animate ? 1 - phase * 0.75 : 0.9);
+  map.setPaintProperty('sq-diversion-bloom', 'circle-radius', 26 + phase * 23);
 }
