@@ -1,6 +1,9 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { loadFlights, nearestAirport } from '@/lib/flights';
-import { clampZoom, focusZoom, isFlightVisible } from '@/lib/map-controls';
+import { clampZoom, focusZoom, isFlightVisible, flightPadding } from '@/lib/map-controls';
+import { aircraftScale, headingBasis, sphereToMercator, EARTH_RADIUS } from '@/three/mapProjection';
+import { llToVec } from '@/lib/geo';
+import { Vector3 } from 'three';
 import { normalizeType } from '@/data/aircraftTypes';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -8,8 +11,40 @@ afterEach(() => vi.unstubAllGlobals());
 describe('Preserved flight tracker rules', () => {
   it('keeps the focus camera above high-altitude aircraft', () => {
     expect(focusZoom(33000)).toBe(7);
-    expect(focusZoom(0)).toBe(10);
+    expect(focusZoom(0)).toBe(16);
     expect(focusZoom(10000)).toBe(10);
+  });
+  it('reserves the bottom card and keeps focus in the upper half on phone and desktop', () => {
+    for (const [height, card] of [[844, 574], [1800, 550]]) {
+      if (!height || !card) throw new Error('Missing fixture');
+      const p = flightPadding(height, card);
+      const centerY = (p.top + height - p.bottom) / 2;
+      expect(centerY).toBeLessThan(height / 2);
+      expect(centerY).toBeLessThan(height - card - 12);
+      expect(height - p.top - p.bottom).toBeGreaterThanOrEqual(80);
+    }
+  });
+  it('converts JFK GPS and altitude into MapLibre Mercator units', () => {
+    const transform = sphereToMercator(40.6413, -73.7781);
+    const point = llToVec(40.6413, -73.7781).applyMatrix4(transform);
+    expect(point.x).toBeCloseTo((-73.7781 + 180) / 360, 10);
+    expect(point.y).toBeCloseTo((1 - Math.log(Math.tan(Math.PI / 4 + 40.6413 * Math.PI / 360)) / Math.PI) / 2, 10);
+    expect(point.z).toBeCloseTo(0, 6);
+    const airborne = llToVec(40.6413, -73.7781, 1 + 1000 / EARTH_RADIUS).applyMatrix4(transform);
+    expect(airborne.z).toBeCloseTo(1000 / (2 * Math.PI * EARTH_RADIUS * Math.cos(40.6413 * Math.PI / 180)), 10);
+  });
+  it('keeps model noses pointing north/east along the GPS heading with a right-handed basis', () => {
+    const north = headingBasis(0, 0, 0);
+    expect(new Vector3(0, 0, 1).transformDirection(north).y).toBeCloseTo(1);
+    expect(new Vector3(0, 0, 1).transformDirection(headingBasis(0, 0, 90)).x).toBeCloseTo(1);
+    expect(north.determinant()).toBeCloseTo(1);
+  });
+  it('scales models smoothly down to real aircraft dimensions at runway zoom', () => {
+    expect(aircraftScale(4)).toBe(1);
+    expect(aircraftScale(12)).toBeLessThan(aircraftScale(7));
+    const length = 1.84 * 0.045 * aircraftScale(18) * EARTH_RADIUS;
+    expect(length).toBeGreaterThan(50);
+    expect(length).toBeLessThan(100);
   });
   it('keeps zoom inside the source map limits', () => {
     expect(clampZoom(0)).toBe(1);

@@ -52,6 +52,20 @@ export default function FlightTracker() {
   // fly to the selected plane; recentre the camera when the card closes
   useEffect(() => {
     sceneRef.current?.setFocus(selected);
+    if (!selected) return;
+    const card = document.querySelector('.flight-hud');
+    if (!card) return;
+    let lastWidth = card.getBoundingClientRect().width;
+    let lastHeight = card.getBoundingClientRect().height;
+    const observer = new ResizeObserver(() => {
+      const { width, height } = card.getBoundingClientRect();
+      if (width === lastWidth && height === lastHeight) return;
+      lastWidth = width;
+      lastHeight = height;
+      sceneRef.current?.refreshFraming();
+    });
+    observer.observe(card);
+    return () => observer.disconnect();
   }, [selected]);
 
   useEffect(() => {

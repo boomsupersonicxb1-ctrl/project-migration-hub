@@ -35,5 +35,8 @@ use the editor.
 - Use the existing ADS-B lol and OpenFreeMap providers, with explicit demo fallback; this app has no accounts or persisted application data.
 - Preserve the target TanStack package versions during source imports to maintain platform compatibility.
 - Serve MapLibre's package worker from `public/maplibre-worker.mjs` because bundled worker URLs are unreliable in preview; refresh it if MapLibre changes.
-- Use the vertical-perspective globe projection at every zoom so spherical aircraft meshes remain aligned at close range.
+- Use MapLibre's `globe` projection with its native Mercator transition, initial pitch 55 and maxZoom 18; no automatic rotation or standalone Three.js Earth.
+- Render the original aircraft in GPS-origin-relative coordinates and blend MapLibre's globe/Mercator matrices on the CPU to keep runway-scale models aligned without float32 jitter.
+- Keep airport styling in `src/three/airportStyle.ts` on real aeroway/building vector geometry; decorative light treatments are not operational airport charts.
+- Measure the unchanged flight card to reserve bottom camera space; selection and explicit Follow must keep aircraft above it.
 - Fetch the two fixed public emergency feeds through `flights.functions.ts` to avoid provider browser-origin restrictions without exposing arbitrary proxy URLs.

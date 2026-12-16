@@ -4,6 +4,7 @@ import type { Flight } from '@/lib/flights';
 import { buildAircraftModel } from '@/three/aircraftModel';
 import { llToVec, moveAlong, bearing, greatCircleAngle, DEG } from '@/lib/geo';
 import { AIRPORTS } from '@/data/airports';
+import { aircraftScale, EARTH_RADIUS, headingBasis } from './mapProjection';
 
 export const RED = 0xff2a3d;
 export const AMBER = 0xffb020;
@@ -136,6 +137,9 @@ export async function createFlightTrack(
   );
   arc.frustumCulled = false;
 
+  mesh.traverse((object) => { object.frustumCulled = false; });
+  glow.frustumCulled = false;
+  ring.frustumCulled = false;
   world.add(mesh, glow, hit, ring, trail, arc);
 
   return {
@@ -172,18 +176,13 @@ export function disposeTrack(track: FlightTrack, world: THREE.Group): void {
 }
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
-const EARTH_R = 6_371_000;
+const EARTH_R = EARTH_RADIUS;
 
 /**
  * Zoom-dependent scale factor: 1 at orbit, shrinking toward roughly true
  * aircraft size as the camera descends to the runway, so planes read at
  * every zoom level from space to taxiway.
  */
-function zoomFactor(zoom: number): number {
-  if (zoom <= 5) return 1;
-  return Math.pow(10, -((zoom - 5) / 9) * 2.1);
-}
-
 /**
  * Advance one flight track for frame `dt`, at sim speed multiplier.
  * Handles: live movement along the great circle, nose pointing dead-ahead
@@ -204,51 +203,26 @@ export function updateTrack(
     track.heading = bearing(track.lat, track.lon, ap.lat, ap.lon);
   }
 
-  // advance along the surface (25x real time at orbit, real time on final)
-  const timeScale = zoom <= 5 ? 25 : Math.max(1, 25 - (zoom - 5) * 5);
-  const step = (F.gs / 3440 / 3600) * timeScale * dt;
-  [track.lat, track.lon] = moveAlong(track.lat, track.lon, track.heading, step);
-
-  if (F.demo && greatCircleAngle(track.lat, track.lon, ap.lat, ap.lon) < 0.02) {
-    track.lat = track.lat0;
-    track.lon = track.lon0;
+  // Demo flights animate; live aircraft stay at the provider's real GPS fix and heading.
+  if (F.demo) {
+    const timeScale = zoom <= 5 ? 25 : 1;
+    [track.lat, track.lon] = moveAlong(track.lat, track.lon, track.heading, (F.gs / 3440 / 3600) * timeScale * dt);
+    if (greatCircleAngle(track.lat, track.lon, ap.lat, ap.lon) < 0.02) {
+      track.lat = track.lat0;
+      track.lon = track.lon0;
+    }
+  } else {
+    track.lat = F.lat;
+    track.lon = F.lon;
+    track.heading = F.heading;
   }
 
-  // smooth turn toward destination bearing (nose always along the arc)
-  const targetHdg = F.demo
-    ? track.heading
-    : bearing(track.lat, track.lon, ap.lat, ap.lon);
-  let dh = ((targetHdg - track.heading + 540) % 360) - 180;
-  const turnRate = Math.min(Math.abs(dh), 90) * 0.4 * dt;
-  if (Math.abs(dh) > 0.01) track.heading += Math.sign(dh) * turnRate;
-
-  // bank proportional to turn rate, eased
-  const targetBank = Math.max(-0.5, Math.min(0.5, (dh * DEG) * 2.2));
-  track.bank += (targetBank - track.bank) * Math.min(1, dt * 3);
-
-  const alt = F.alt;
-  // altitude exaggerated at orbit, near-true as the camera closes in
-  const sFactor = zoomFactor(zoom);
-  const altExagg = zoom <= 5 ? 12 : Math.max(2, 12 - (zoom - 5));
-  const altM = Math.min(alt, 45000) * 0.3048;
-  const r = 1 + (altM / EARTH_R) * altExagg;
+  const sFactor = aircraftScale(zoom);
+  const altM = Math.max(3, F.alt * 0.3048);
+  const r = 1 + altM / EARTH_R;
   const pos = llToVec(track.lat, track.lon, r);
-  const up = pos.clone().normalize();
-
-  // orientation: forward along heading, up away from globe, then roll into bank
-  const la = track.lat * DEG;
-  const lo = track.lon * DEG;
-  const hd = track.heading * DEG;
-  const east = new THREE.Vector3(Math.cos(lo), 0, -Math.sin(lo));
-  const north = new THREE.Vector3(-Math.sin(la) * Math.sin(lo), Math.cos(la), -Math.sin(la) * Math.cos(lo));
-  const dir = north.multiplyScalar(Math.cos(hd)).add(east.multiplyScalar(Math.sin(hd))).normalize();
-
-  const right = up.clone().cross(dir).normalize();
-  const trueUp = dir.clone().cross(right).normalize();
-  const m4 = new THREE.Matrix4().makeBasis(right, trueUp, dir);
-  track.mesh.quaternion.setFromRotationMatrix(m4);
-  // roll into the bank around the forward axis
-  track.mesh.rotateZ(-track.bank);
+  const up = llToVec(track.lat, track.lon);
+  track.mesh.quaternion.setFromRotationMatrix(headingBasis(track.lat, track.lon, track.heading));
   track.mesh.position.copy(pos);
   track.mesh.scale.setScalar(track.baseScale * sFactor);
   track.glow.position.copy(pos);
@@ -258,7 +232,7 @@ export function updateTrack(
 
   // pulsing emergency radar ring
   const ph = (elapsed * 0.5 + track.phase) % 1;
-  track.ring.position.copy(up.clone().multiplyScalar(1 + (altM / EARTH_R) * altExagg * 0.5));
+  track.ring.position.copy(up.clone().multiplyScalar(1 + altM / EARTH_R));
   track.ring.quaternion.setFromUnitVectors(Z_AXIS, up);
   track.ring.scale.setScalar((0.03 + 0.11 * ph) * sFactor);
   (track.ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - ph);

@@ -1,6 +1,5 @@
 import * as maplibregl from 'maplibre-gl';
 import type {
-  AddLayerObject,
   CustomLayerInterface,
   CustomRenderMethodInput,
   MapMouseEvent,
@@ -9,7 +8,9 @@ import * as THREE from 'three';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { createFlightTrack, disposeTrack, updateTrack, type FlightTrack } from '@/three/flightTrack';
 import type { Flight } from '@/lib/flights';
-import { clampZoom, focusZoom, isFlightVisible } from '@/lib/map-controls';
+import { clampZoom, focusZoom, isFlightVisible, flightPadding } from '@/lib/map-controls';
+import { sphereToMercator } from './mapProjection';
+import { styleAirports } from './airportStyle';
 
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/dark';
 
@@ -58,14 +59,15 @@ export class MapScene {
       center: [-30, 42],
       zoom: 2.2,
       maxZoom: 18,
-      attributionControl: false,
+      pitch: 55,
+      attributionControl: { compact: true },
       canvasContextAttributes: { antialias: true, preserveDrawingBuffer: true },
     });
 
     this.map.on('style.load', () => {
-      this.map.setProjection({ type: 'vertical-perspective' });
+      this.map.setProjection({ type: 'globe' });
       this.liftBaseMap();
-      this.styleAeroways();
+      styleAirports(this.map);
       this.map.addLayer(this.planeLayer());
       this.map.on('click', this.onMapClick);
     });
@@ -82,6 +84,9 @@ export class MapScene {
       this.map.getCanvas().dataset['pitch'] = String(this.map.getPitch());
     });
 
+    this.map.on('dragstart', () => { this.follow = false; });
+    this.map.getCanvas().dataset['projection'] = 'globe';
+    this.map.getCanvas().dataset['autoRotate'] = 'false';
     this.loop();
   }
 
@@ -118,88 +123,6 @@ export class MapScene {
     set('boundary_country_z5-', 'line-color', '#3f4f60');
   }
 
-  /** FlightDeck-style night-ops styling for every aeroway layer. */
-  private styleAeroways(): void {
-    const style = this.map.getStyle();
-    const src = 'openmaptiles';
-    if (!style.sources[src]) return;
-    const beforeId = style.layers.find((l: { type?: string; id?: string }) => l.type === 'symbol')?.id;
-    const add = (layer: AddLayerObject) => {
-      try {
-        this.map.addLayer(layer, beforeId);
-      } catch {
-        /* source-layer missing in this tile version */
-      }
-    };
-
-    const aeroway = (id: string, filter: unknown, paint: Record<string, unknown>): AddLayerObject =>
-      ({
-        id,
-        type: paint['line-color'] !== undefined ? 'line' : 'fill',
-        source: src,
-        'source-layer': 'aeroway',
-        filter,
-        paint,
-      }) as unknown as AddLayerObject;
-
-    const isClass = (c: string) => ['==', ['get', 'class'], c];
-
-    // dark asphalt fills: aprons, runways, helipads
-    add(aeroway('sq-apron-fill', isClass('apron'), { 'fill-color': '#0c1118', 'fill-opacity': 0.92 }));
-    add(aeroway('sq-helipad-fill', isClass('helipad'), { 'fill-color': '#10151f', 'fill-opacity': 0.92 }));
-    add(aeroway('sq-runway-fill', isClass('runway'), { 'fill-color': '#141a24', 'fill-opacity': 0.95 }));
-
-    // white runway threshold / centerline markings (dashed overlay)
-    add(
-      aeroway('sq-runway-markings', isClass('runway'), {
-        'line-color': '#e8f1ff',
-        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 12, 0.5, 18, 2],
-        'line-dasharray': [2, 3],
-        'line-opacity': 0.55,
-      }),
-    );
-
-    // blue taxiway edge lights
-    add(
-      aeroway('sq-taxiway-edge', isClass('taxiway'), {
-        'line-color': '#3fa9ff',
-        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 12, 0.6, 18, 2.4],
-        'line-blur': 0.8,
-        'line-opacity': 0.7,
-      }),
-    );
-
-    // glowing yellow taxiway centerlines
-    add(
-      aeroway('sq-taxiway-centerline', isClass('taxiway'), {
-        'line-color': '#ffd940',
-        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 12, 0.8, 18, 3],
-        'line-blur': 1.4,
-        'line-opacity': 0.95,
-      }),
-    );
-
-    // green centerline dots
-    add(
-      aeroway('sq-centerline-dots', isClass('taxiway'), {
-        'line-color': '#00e676',
-        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14, 1.2, 18, 3.6],
-        'line-dasharray': [0.05, 3],
-        'line-opacity': 1,
-      }),
-    );
-
-    // red hold-short stop bars (dashed red along taxiway approaches)
-    add(
-      aeroway('sq-holdshort', isClass('taxiway'), {
-        'line-color': '#ff3b30',
-        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14, 1.5, 18, 3.5],
-        'line-dasharray': [0.2, 8],
-        'line-opacity': 0.6,
-      }),
-    );
-  }
-
   /** Custom layer rendering the Three.js aircraft into the map's GL context. */
   private planeLayer(): CustomLayerInterface {
     return {
@@ -218,11 +141,57 @@ export class MapScene {
       },
       render: (_gl: WebGL2RenderingContext, args: CustomRenderMethodInput) => {
         if (!this.renderer) return;
-        const m = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix);
-        this.camera.projectionMatrix.copy(m);
-        this.camera.projectionMatrixInverse.copy(m).invert();
-        this.renderer.resetState();
-        this.renderer.render(this.scene3, this.camera);
+        // Render each aircraft around its own GPS origin. MapLibre's globe switches
+        // seamlessly to Mercator at airport zoom; blend the same projection matrices.
+        const data = args.defaultProjectionData;
+        const globe = new THREE.Matrix4().fromArray(data.mainMatrix);
+        const flat = new THREE.Matrix4().fromArray(data.fallbackMatrix);
+        const transition = data.projectionTransition;
+        const visibility = this.tracks.map((track) => [track.mesh.visible, track.glow.visible, track.ring.visible, track.trail.visible, track.arc.visible]);
+        for (const track of this.tracks) {
+          track.mesh.visible = track.glow.visible = track.ring.visible = track.trail.visible = track.arc.visible = false;
+        }
+        for (let index = 0; index < this.tracks.length; index++) {
+          const track = this.tracks[index];
+          const visible = visibility[index];
+          if (!track || !visible?.[0]) continue;
+          const anchor = track.mesh.position.clone();
+          const origin = new THREE.Matrix4().makeTranslation(anchor.x, anchor.y, anchor.z);
+          const sphericalMatrix = globe.clone().multiply(origin);
+          const flatMatrix = flat.clone().multiply(sphereToMercator(track.lat, track.lon)).multiply(origin);
+          const blended = new THREE.Matrix4();
+          for (let i = 0; i < 16; i++) blended.elements[i] = (sphericalMatrix.elements[i] ?? 0) * transition + (flatMatrix.elements[i] ?? 0) * (1 - transition);
+          this.camera.projectionMatrix.copy(blended);
+          this.camera.projectionMatrixInverse.copy(blended).invert();
+          this.group.position.copy(anchor).negate();
+          track.mesh.visible = visible[0] ?? false;
+          track.glow.visible = visible[1] ?? false;
+          track.ring.visible = visible[2] ?? false;
+          track.trail.visible = (visible[3] ?? false) && transition > 0.99;
+          track.arc.visible = (visible[4] ?? false) && transition > 0.99;
+          this.renderer.resetState();
+          this.renderer.render(this.scene3, this.camera);
+          const projected = new THREE.Vector3().applyMatrix4(blended);
+          if (track.flight.id === this.selectedId) {
+            const canvas = this.map.getCanvas();
+            canvas.dataset['aircraftX'] = String((projected.x + 1) / 2 * canvas.clientWidth);
+            canvas.dataset['aircraftY'] = String((1 - projected.y) / 2 * canvas.clientHeight);
+            canvas.dataset['aircraftScale'] = String(track.mesh.scale.x);
+          }
+          track.mesh.visible = track.glow.visible = track.ring.visible = track.trail.visible = track.arc.visible = false;
+        }
+        this.group.position.set(0, 0, 0);
+        this.tracks.forEach((track, index) => {
+          const visible = visibility[index];
+          if (!visible) return;
+          track.mesh.visible = visible[0] ?? false;
+          track.glow.visible = visible[1] ?? false;
+          track.ring.visible = visible[2] ?? false;
+          track.trail.visible = visible[3] ?? false;
+          track.arc.visible = visible[4] ?? false;
+        });
+        this.map.getCanvas().dataset['projectionTransition'] = String(transition);
+
       },
     };
   }
@@ -230,7 +199,8 @@ export class MapScene {
   private onMapClick = (e: MapMouseEvent): void => {
     let best: { id: string; d: number } | null = null;
     for (const t of this.tracks) {
-      const p = this.map.project({ lng: t.flight.lon, lat: t.flight.lat });
+      if (!t.mesh.visible) continue;
+      const p = this.map.project({ lng: t.lon, lat: t.lat });
       const d = Math.hypot(p.x - e.point.x, p.y - e.point.y);
       if (d < 40 && (!best || d < best.d)) best = { id: t.flight.id, d };
     }
@@ -253,7 +223,7 @@ export class MapScene {
       const track = this.tracks.find((x) => x.flight.id === this.selectedId);
       if (track) {
         this.lastFollowAt = t;
-        this.map.panTo({ lng: track.lon, lat: track.lat }, { duration: 1400 });
+        this.map.easeTo({ center: [track.lon, track.lat], padding: this.focusPadding(), duration: 1400 });
       }
     }
 
@@ -281,7 +251,7 @@ export class MapScene {
     this.selectedId = id;
     this.setIsolate(this.isolate);
     if (!id) {
-      this.map.flyTo({ center: [-30, 42], zoom: 2.2, pitch: 0, duration: 1000 });
+      this.map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
       return;
     }
     const track = this.tracks.find((x) => x.flight.id === id);
@@ -289,10 +259,22 @@ export class MapScene {
       this.map.flyTo({
         center: { lng: track.lon, lat: track.lat },
         zoom: focusZoom(track.flight.alt),
-        pitch: 60,
+        pitch: 55,
+        padding: this.focusPadding(),
         duration: 1600,
       });
     }
+  }
+
+  private focusPadding() {
+    const canvas = this.map.getCanvas();
+    const card = document.querySelector('.flight-hud')?.getBoundingClientRect();
+    return flightPadding(canvas.clientHeight, card?.height ?? 0);
+  }
+
+  refreshFraming(): void {
+    if (!this.selectedId || this.disposed) return;
+    this.map.setPadding(this.focusPadding());
   }
 
   setFollow(on: boolean): void {
@@ -317,7 +299,7 @@ export class MapScene {
   }
 
   setView3d(on: boolean): void {
-    this.map.easeTo({ pitch: on ? 60 : 0, duration: 800 });
+    this.map.easeTo({ pitch: on ? 55 : 0, padding: this.focusPadding(), duration: 800 });
   }
 
   replay(): void {
