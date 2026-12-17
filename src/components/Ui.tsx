@@ -24,7 +24,7 @@ export function TopBar({ mode, count }: TopBarProps) {
         />
         {mode === 'LIVE' ? `Live · ${count} aircraft` : mode === 'DEMO' ? 'Live Demo Mode' : 'Connecting…'}
       </div>
-    </div>
+    </div
   );
 }
 
