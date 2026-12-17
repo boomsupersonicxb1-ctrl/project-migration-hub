@@ -25,8 +25,8 @@ z.x, z.y, z.z, -z.dot(up),
 );
 }
 export function aircraftScale(zoom: number): number {
-// Readable symbols at orbit; true-to-scale ~70m widebody size at airport zoom (70 / 6371008.8 ≈ 0.000011).
-return Math.max(0.000011, Math.pow(2, -Math.max(0, zoom - 3.5)));
+// Sleek, non-overlapping size from space; true-to-scale runway proportions zoomed in.
+return Math.max(0.000006, 0.25 * Math.pow(2, -Math.max(0, zoom - 2)));
 }
 export function headingBasis(lat: number, lon: number, heading: number): THREE.Matrix4 {
 const la = lat * DEG, lo = lon * DEG, hd = heading * DEG;
