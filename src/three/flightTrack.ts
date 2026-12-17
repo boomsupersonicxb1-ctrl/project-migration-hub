@@ -20,7 +20,6 @@ initialAlt: number;
 phase: number;
 dest: string;
 bank: number;
-/** model scale set by the aircraft builder, before zoom adaptation */
 baseScale: number;
 mesh: THREE.Group;
 glow: THREE.Sprite;
@@ -163,12 +162,10 @@ const prevHeading = track.heading;
 if (F.demo) {
 track.heading = bearing(track.lat, track.lon, ap.lat, ap.lon);
 }
-// Smooth FlightDeck-style wing bank on heading changes
-let dHdg = ((track.heading - prevHeading + 540) % 360) - 180;
+const dHdg = ((track.heading - prevHeading + 540) % 360) - 180;
 const targetBank = Math.max(-18, Math.min(18, dHdg * 12));
 track.bank += (targetBank - track.bank) * Math.min(1, dt * 4);
 let pitchDeg = 0;
-// Demo flights cruise level and ONLY slope down on final landing approach (~15 NM out)
 if (F.demo && track.initialAlt > 100) {
 const timeScale = zoom <= 5 ? 25 : 1;
 const speedKts = Math.max(150, F.speed || 380);
@@ -177,27 +174,24 @@ const stepDeg = (distM / EARTH_R) / DEG;
 [track.lat, track.lon] = moveAlong(track.lat, track.lon, track.heading, stepDeg);
 const remAngle = greatCircleAngle(track.lat, track.lon, ap.lat, ap.lon);
 const remMeters = remAngle * EARTH_R;
-const approachRadiusM = 28000; // ~15 NM final approach zone
+const approachRadiusM = 28000;
 if (remMeters < Math.max(80, distM * 1.5)) {
-// Reset loop cleanly after touchdown rollout
 track.lat = track.lat0;
 track.lon = track.lon0;
 F.alt = track.initialAlt;
 pitchDeg = 0;
 } else if (remMeters < approachRadiusM) {
-// Smooth 3-degree final landing glide slope + runway touchdown flare
-const approachFrac = remMeters / approachRadiusM; // 1.0 at 15 NM -> 0.0 at runway
+const approachFrac = remMeters / approachRadiusM;
 const approachTopAlt = Math.min(track.initialAlt, 4500);
 F.alt = Math.round(approachTopAlt * Math.pow(approachFrac, 1.15));
 if (F.alt > 60) {
-pitchDeg = -3.0; // Clean 3-degree ILS landing slope
+pitchDeg = -3.0;
 } else if (F.alt > 5) {
-pitchDeg = 2.0 * (1 - F.alt / 60); // Smooth nose-up landing flare just before wheels touch down
+pitchDeg = 2.0 * (1 - F.alt / 60);
 } else {
-pitchDeg = 0; // Level on landing gear during runway rollout
+pitchDeg = 0;
 }
 } else {
-// Level cruise before final approach
 F.alt = track.initialAlt;
 pitchDeg = 0;
 }
@@ -205,13 +199,12 @@ pitchDeg = 0;
 track.lat = F.lat;
 track.lon = F.lon;
 track.heading = F.heading;
-// Live flights only pitch on final approach (< 4,500 ft) or takeoff climb
 if (F.alt > 60 && F.alt < 4500 && (F.vspeed || 0) < -300) {
 pitchDeg = -3.0;
 } else if (F.alt >= 5 && F.alt <= 60 && (F.vspeed || 0) < -100) {
-pitchDeg = 2.0; // Flare
+pitchDeg = 2.0;
 } else if (F.alt > 50 && F.alt < 5000 && (F.vspeed || 0) > 400) {
-pitchDeg = 8.0; // Takeoff climb
+pitchDeg = 8.0;
 }
 }
 const sFactor = aircraftScale(zoom);
@@ -233,13 +226,11 @@ track.glow.position.copy(pos);
 track.glow.scale.setScalar(0.15 * sFactor);
 track.hit.position.copy(pos);
 (track.glow.material as THREE.SpriteMaterial).opacity = 0.55 + 0.35 * Math.sin(elapsed * 4 + track.phase * 6);
-// pulsing emergency radar ring
 const ph = (elapsed * 0.5 + track.phase) % 1;
 track.ring.position.copy(up.clone().multiplyScalar(1 + 2 / EARTH_R));
 track.ring.quaternion.setFromUnitVectors(Z_AXIS, up);
 track.ring.scale.setScalar((0.03 + 0.11 * ph) * sFactor);
 (track.ring.material as THREE.MeshBasicMaterial).opacity = (1 - ph) * 0.65;
-// fading trail behind the aircraft
 const tp = track.trail.geometry.attributes['position'] as THREE.BufferAttribute;
 const tc = track.trail.geometry.attributes['color'] as THREE.BufferAttribute;
 const N = tp.count;
@@ -254,7 +245,6 @@ tc.setXYZ(i, track.color.r * f, track.color.g * f, track.color.b * f);
 }
 tp.needsUpdate = true;
 tc.needsUpdate = true;
-// dashed diversion arc toward destination airport
 const b = llToVec(ap.lat, ap.lon);
 const om = up.angleTo(b);
 const ar = track.arc.geometry.attributes['position'] as THREE.BufferAttribute;
@@ -273,3 +263,6 @@ const q = up
 ar.setXYZ(i, q.x, q.y, q.z);
 }
 ar.needsUpdate = true;
+track.arc.computeLineDistances();
+}
+}
