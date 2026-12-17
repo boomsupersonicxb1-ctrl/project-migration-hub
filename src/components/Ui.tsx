@@ -101,6 +101,9 @@ interface HudCardProps {
     airborne: boolean;
     alertText: string;
   };
+  canDispatch: boolean;
+  arffStatus: string;
+  onDispatch: () => void;
   onClose: () => void;
   onReplay: () => void;
   onToggle3d: () => void;
@@ -113,6 +116,9 @@ interface HudCardProps {
 
 export function HudCard({
   data,
+  canDispatch,
+  arffStatus,
+  onDispatch,
   onClose,
   onReplay,
   onToggle3d,
@@ -229,6 +235,10 @@ export function HudCard({
           </button>
         ))}
       </div>
+      {canDispatch && <div className="mt-3">
+        <button onClick={onDispatch} disabled={arffStatus.startsWith('3 ARFF')} className="w-full rounded-xl border border-warning/50 bg-warning/15 py-2.5 text-sm font-bold text-warning disabled:opacity-60">Dispatch ARFF</button>
+        <p role="status" className="my-2 text-center text-[11px] text-dim">{arffStatus || 'Simulated response · 3 crash tenders · not a real dispatch'}</p>
+      </div>}
       <button
         onClick={copy}
         className="mt-0 w-full cursor-pointer rounded-xl border-0 bg-linear-to-br from-share to-share-deep py-3 text-sm font-bold text-white"

@@ -23,6 +23,7 @@ const L = (
 ): Livery => ({ code, name, top, belly, engine, tail, accent, pattern });
 
 export const LIVERY_DB: Record<string, Livery> = {
+  GTI: L('GTI', 'Atlas Air', 0xf4f6fa, 0x182c56, 0xf4f6fa, 0x182c56, 0xf5bd42, 'band'),
   BAW: L('BAW', 'British Airways', 0xf2f4f8, 0x14284f, 0x14284f, 0x14284f, 0xd0213a, 'ribbon'),
   VIR: L('VIR', 'Virgin Atlantic', 0xdde1e8, 0xc3c8d2, 0xc4002f, 0xc4002f, 0xffffff, 'none'),
   RYR: L('RYR', 'Ryanair', 0xf5f7fa, 0x1649a8, 0x1649a8, 0x1649a8, 0xffd100, 'band'),

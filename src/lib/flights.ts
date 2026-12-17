@@ -89,7 +89,7 @@ export async function loadFlights(fetchFeed: (sq: number) => Promise<RawAircraft
           heading: a.track ?? a.true_heading ?? 0,
           alt: a.alt_baro === 'ground' ? 0 : Number(a.alt_baro) || 0,
           vs: a.baro_rate || a.geom_rate || 0,
-          gs: a.gs || 400,
+          gs: a.gs ?? 400,
           dest: nearestAirport(a.lat as number, a.lon as number),
           demo: false,
         };

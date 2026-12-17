@@ -40,3 +40,5 @@ use the editor.
 - Keep airport styling in `src/three/airportStyle.ts` on real aeroway/building vector geometry; decorative light treatments are not operational airport charts.
 - Measure the unchanged flight card to reserve bottom camera space; selection and explicit Follow must keep aircraft above it.
 - Fetch the two fixed public emergency feeds through `flights.functions.ts` to avoid provider browser-origin restrictions without exposing arbitrary proxy URLs.
+
+- Keep GLB selection in src/data/aircraftModels.ts and simulated ARFF routing/rendering in src/lib/arff.ts and src/three/arff.ts; preserve imported textures and dispatch only ground incidents.

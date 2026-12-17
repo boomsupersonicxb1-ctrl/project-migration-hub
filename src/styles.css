@@ -169,9 +169,7 @@
 }
 
 .maplibregl-canvas { touch-action: none; }
-@media (max-height: 740px) {
-  .flight-hud { max-height: calc(100dvh - 124px); overflow-y: auto; }
-}
+.flight-hud { max-height: 44vh; overflow-y: auto; overscroll-behavior: contain; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; }
 }

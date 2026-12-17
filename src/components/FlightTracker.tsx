@@ -7,6 +7,7 @@ import { AIRPORTS } from '@/data/airports';
 import { greatCircleAngle, radiansToNm } from '@/lib/geo';
 import { TopBar, ChipBar, ZoomControls, HudCard } from '@/components/Ui';
 import { useServerFn } from '@tanstack/react-start';
+import { canDispatchArff } from '@/lib/arff';
 import { getSquawkFeed } from '@/lib/flights.functions';
 
 const hexToCss = (c: number): string => '#' + c.toString(16).padStart(6, '0');
@@ -23,10 +24,13 @@ export default function FlightTracker() {
   const [follow, setFollow] = useState(false);
   const [isolate, setIsolate] = useState(false);
   const [view3d, setView3d] = useState(true);
+  const [arffStatus, setArffStatus] = useState('');
+  const [motionPaused, setMotionPaused] = useState(false);
 
   // boot the map and poll the live feed
   useEffect(() => {
     if (!containerRef.current) return;
+    setMotionPaused(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     const scene = new MapScene(containerRef.current, (id) => setSelected(id));
     sceneRef.current = scene;
 
@@ -51,6 +55,7 @@ export default function FlightTracker() {
 
   // fly to the selected plane; recentre the camera when the card closes
   useEffect(() => {
+    setArffStatus('');
     sceneRef.current?.setFocus(selected);
     if (!selected) return;
     const card = document.querySelector('.flight-hud');
@@ -116,10 +121,16 @@ export default function FlightTracker() {
       <div ref={containerRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
       <TopBar mode={mode} count={flights.length} />
       <ChipBar flights={flights} selected={selected} onSelect={setSelected} />
+      <button className="fixed left-3 top-[116px] z-20 rounded-full border border-white/20 bg-glass px-3 py-2 text-[11px] text-soft backdrop-blur-lg" onClick={() => {
+        const paused = !motionPaused; setMotionPaused(paused); sceneRef.current?.setMotionPaused(paused);
+      }}>{motionPaused ? 'Resume animation' : 'Pause animation'}</button>
       <ZoomControls onZoom={(d) => sceneRef.current?.zoomBy(d)} />
       {hudData && (
         <HudCard
           data={hudData}
+          canDispatch={selectedFlight ? canDispatchArff(selectedFlight) : false}
+          arffStatus={arffStatus}
+          onDispatch={() => setArffStatus(sceneRef.current?.dispatchArff() ?? 'Map is loading')}
           onClose={() => setSelected(null)}
           onReplay={() => sceneRef.current?.replay()}
           follow={follow}

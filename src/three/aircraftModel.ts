@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { aircraftModelPath, MODEL_LENGTHS, WHITE_MODEL } from '@/data/aircraftModels';
+import { EARTH_RADIUS, aircraftScale } from './mapProjection';
 import type { Livery } from '@/data/liveries';
 import type { PlaneShape, WingletStyle } from '@/data/aircraftTypes';
 
@@ -33,6 +37,7 @@ const SHAPES: Record<PlaneShape, ShapeSpec> = {
 
 interface ModelInfo {
   icao?: string;
+  callsign?: string;
   shape: PlaneShape;
   winglet: WingletStyle;
   typeName: string;
@@ -195,23 +200,58 @@ function buildProceduralPlane(livery: Livery, info: ModelInfo): THREE.Group {
   return root;
 }
 
-const loadedGlb = new Map<string, THREE.Group>();
-
-/** Loads /public/models/<type>.glb if present, otherwise falls back to the procedural jet. */
-export async function buildAircraftModel(
-  livery: Livery,
-  info: ModelInfo,
-): Promise<THREE.Group> {
-  const key = info.icao || info.typeName;
-  if (key && loadedGlb.has(key)) {
-    const cached = loadedGlb.get(key)!.clone(true);
-    // re-apply livery accent so cached GLBs still match the airline
-    cached.scale.multiplyScalar(info.size || 1);
-    return cached;
+// Cached templates retain original textures; instances own geometry/materials for safe disposal.
+const loadedGlb = new Map<string, Promise<THREE.Group>>();
+async function loadTemplate(path: string): Promise<THREE.Group> {
+  let pending = loadedGlb.get(path);
+  if (!pending) {
+    pending = (async () => {
+      const response = await fetch(path);
+      if (!response.ok || !response.headers.get('content-type')?.includes('model') && response.headers.get('content-type')?.includes('text/html')) throw new Error('Model unavailable');
+      const gltf = await new GLTFLoader().parseAsync(await response.arrayBuffer(), '/');
+      const model = gltf.scene;
+      // Source GLBs include their Sketchfab axis transforms. Delta's tail is at +Z;
+      // all other present models have their tail at -Z, so only Delta needs a half-turn.
+      if (path === '/dal_a359.glb') model.rotation.y += Math.PI;
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const center = box.getCenter(new THREE.Vector3());
+      const length = box.max.z - box.min.z;
+      const normalized = new THREE.Group();
+      model.position.sub(new THREE.Vector3(center.x, box.min.y, center.z));
+      normalized.add(model);
+      normalized.scale.setScalar(1 / Math.max(length, 0.001));
+      const template = new THREE.Group();
+      template.add(normalized);
+      template.userData['modelPath'] = path;
+      template.userData['lengthMeters'] = MODEL_LENGTHS[path] ?? 40;
+      return template;
+    })();
+    loadedGlb.set(path, pending);
   }
-  // GLB support is wired for when /public/models/<ICAO>.glb files are added;
-  // until then the crisp procedural jets are used for every type.
-  return buildProceduralPlane(livery, info);
+  return pending;
+}
+export async function buildAircraftModel(livery: Livery, info: ModelInfo): Promise<THREE.Group> {
+  const wanted = aircraftModelPath(info.callsign ?? livery.code, info.icao ?? '');
+  try {
+    const template = await loadTemplate(wanted).catch(() => loadTemplate(WHITE_MODEL));
+    const instance = clone(template) as THREE.Group;
+    instance.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        object.geometry = object.geometry.clone();
+        object.material = Array.isArray(object.material) ? object.material.map((m) => m.clone()) : object.material.clone();
+        object.frustumCulled = false;
+      }
+    });
+    // Existing zoom adaptation converges to this exact physical length at zoom 18.
+    instance.scale.setScalar(Number(template.userData['lengthMeters']) / EARTH_RADIUS / aircraftScale(18));
+    instance.userData['requestedModel'] = wanted;
+    return instance;
+  } catch {
+    const fallback = buildProceduralPlane(livery, info);
+    fallback.userData['modelPath'] = 'procedural fallback';
+    return fallback;
+  }
 }
 
 export const hexColor = (c: number): string => '#' + c.toString(16).padStart(6, '0');

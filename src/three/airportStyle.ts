@@ -1,4 +1,4 @@
-import type { AddLayerObject, GeoJSONSource, Map } from 'maplibre-gl';
+import type { AddLayerObject, GeoJSONSource, Map, ExpressionSpecification, LineLayerSpecification } from 'maplibre-gl';
 import type { FeatureCollection, LineString } from 'geojson';
 import aeroways from '@/data/airport-aeroways.json';
 import { activeAirportTargets, runwayLights } from '@/lib/airport-overlays';
@@ -14,13 +14,13 @@ export function styleAirports(map: Map): void {
   map.addSource('sq-runway-lights', { type: 'geojson', data: lights.markers });
   map.addSource('sq-approach-lights', { type: 'geojson', data: lights.approaches });
   map.addSource('sq-active-airports', { type: 'geojson', data: activeAirportTargets([]) });
-  const width = (a: number, b: number) => ['interpolate', ['linear'], ['zoom'], 8, a, 18, b];
-  const line = (id: string, kind: string, paint: Record<string, unknown>, regional = false) => add({
+  const width = (a: number, b: number): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], 8, a, 18, b];
+  const line = (id: string, kind: string, paint: NonNullable<LineLayerSpecification['paint']>, regional = false) => add({
     id, type: 'line', source: regional ? 'sq-regional-aeroways' : 'openmaptiles',
     ...(regional ? { maxzoom: 12 } : { 'source-layer': 'aeroway' }), minzoom: 8,
     filter: ['all', ['==', ['get', 'class'], kind], ['==', ['geometry-type'], 'LineString']],
     layout: { 'line-cap': 'round', 'line-join': 'round' }, paint,
-  } as AddLayerObject);
+  });
   for (const kind of ['apron', 'runway', 'taxiway', 'helipad']) add({
     id: `sq-${kind}-fill`, type: 'fill', source: 'openmaptiles', 'source-layer': 'aeroway', minzoom: 11,
     filter: ['all', ['==', ['get', 'class'], kind], ['==', ['geometry-type'], 'Polygon']],
@@ -42,14 +42,14 @@ export function styleAirports(map: Map): void {
     }, regional);
   }
   add({ id: 'sq-approach-bloom', type: 'line', source: 'sq-approach-lights', minzoom: 8,
-    paint: { 'line-color': '#7effdb', 'line-width': width(6, 10), 'line-blur': 4, 'line-opacity': 0.85 } } as AddLayerObject);
+    paint: { 'line-color': '#7effdb', 'line-width': width(6, 10), 'line-blur': 4, 'line-opacity': 0.85 } });
   add({ id: 'sq-approach-core', type: 'line', source: 'sq-approach-lights', minzoom: 8,
-    paint: { 'line-color': '#eefff7', 'line-width': width(1.5, 3), 'line-dasharray': [0.3, 3], 'line-opacity': 1 } } as AddLayerObject);
+    paint: { 'line-color': '#eefff7', 'line-width': width(1.5, 3), 'line-dasharray': [0.3, 3], 'line-opacity': 1 } });
   for (const bloom of [true, false]) add({
     id: bloom ? 'sq-threshold-bloom' : 'sq-threshold-markers', type: 'circle', source: 'sq-runway-lights', minzoom: 8,
     paint: { 'circle-color': ['get', 'color'], 'circle-radius': width(bloom ? 8 : 2.5, bloom ? 15 : 5),
       'circle-blur': bloom ? 0.85 : 0.1, 'circle-opacity': bloom ? 0.8 : 1, 'circle-pitch-alignment': 'map' },
-  } as AddLayerObject);
+  });
   add({ id: 'sq-airport-buildings', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
     paint: { 'fill-extrusion-color': '#293e50', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
       'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.85 } });

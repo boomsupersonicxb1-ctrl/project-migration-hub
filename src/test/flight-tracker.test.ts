@@ -71,7 +71,7 @@ describe('Preserved flight tracker rules', () => {
     const result = await loadFlights();
     expect(result.live).toBe(false);
     expect(result.flights).toHaveLength(9);
-    expect(result.flights[0]).toMatchObject({callsign: 'BAW93', alt: 33000, squawk: 7700, demo: true});
+    expect(result.flights[0]).toMatchObject({callsign: 'DAL30', icaoType: 'A359', alt: 0, squawk: 7700, demo: true});
   });
   it('normalizes real feed records without marking them as demo', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => Promise.resolve({ok: true, json: async () => ({ac: url.endsWith('/7700') ? [{hex:'abc123',flight:'BAW93 ',t:'B77W',squawk:'7700',lat:51.47,lon:-0.45,alt_baro:33000,gs:480}] : []})})));

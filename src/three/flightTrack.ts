@@ -74,6 +74,8 @@ export async function createFlightTrack(
   const col = flight.squawk === 7700 ? RED : AMBER;
 
   const mesh = await buildAircraftModel(livery, {
+    icao: flight.icaoType,
+    callsign: flight.callsign,
     shape: flight.shape,
     winglet: flight.winglet,
     typeName: flight.typeName,
@@ -204,7 +206,7 @@ export function updateTrack(
   }
 
   // Demo flights animate; live aircraft stay at the provider's real GPS fix and heading.
-  if (F.demo) {
+  if (F.demo && F.alt > 100) {
     const timeScale = zoom <= 5 ? 25 : 1;
     [track.lat, track.lon] = moveAlong(track.lat, track.lon, track.heading, (F.gs / 3440 / 3600) * timeScale * dt);
     if (greatCircleAngle(track.lat, track.lon, ap.lat, ap.lon) < 0.02) {

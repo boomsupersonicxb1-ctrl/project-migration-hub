@@ -10,7 +10,11 @@ import { createFlightTrack, disposeTrack, updateTrack, type FlightTrack } from '
 import type { Flight } from '@/lib/flights';
 import { clampZoom, focusZoom, isFlightVisible, flightPadding } from '@/lib/map-controls';
 import { sphereToMercator } from './mapProjection';
-import { styleAirports } from './airportStyle';
+import { styleAirports, updateAirportTargets, pulseAirportTargets } from './airportStyle';
+import { ArffConvoy } from './arff';
+import { arffTaxiwayRoute, canDispatchArff } from '@/lib/arff';
+import aeroways from '@/data/airport-aeroways.json';
+import type { FeatureCollection, LineString } from 'geojson';
 
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/dark';
 
@@ -42,15 +46,21 @@ export class MapScene {
   private isolate = false;
   private flightGeneration = 0;
   private lastFollowAt = 0;
+  private convoys = new Map<string, ArffConvoy>();
+  private motionPaused = false;
   private onSelect: (id: string | null) => void;
 
   constructor(container: HTMLElement, onSelect: (id: string | null) => void) {
     this.onSelect = onSelect;
+    this.motionPaused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     maplibregl.setWorkerUrl('/maplibre-worker.mjs');
     maplibregl.setWorkerCount(2);
     this.scene3.add(new THREE.AmbientLight(0xffffff, 1.8));
     const sunlight = new THREE.DirectionalLight(0xffffff, 2);
     sunlight.position.set(4, 2, 5);
+    const fill = new THREE.DirectionalLight(0xd9f2ff, 2.5);
+    fill.position.set(-4, 3, -5);
+    this.scene3.add(fill);
     this.scene3.add(sunlight);
 
     this.map = new maplibregl.Map({
@@ -68,6 +78,7 @@ export class MapScene {
       this.map.setProjection({ type: 'globe' });
       this.liftBaseMap();
       styleAirports(this.map);
+      updateAirportTargets(this.map, this.tracks.map((t) => t.flight));
       this.map.addLayer(this.planeLayer());
       this.map.on('click', this.onMapClick);
     });
@@ -148,6 +159,7 @@ export class MapScene {
         const flat = new THREE.Matrix4().fromArray(data.fallbackMatrix);
         const transition = data.projectionTransition;
         const visibility = this.tracks.map((track) => [track.mesh.visible, track.glow.visible, track.ring.visible, track.trail.visible, track.arc.visible]);
+        for (const convoy of this.convoys.values()) convoy.group.visible = false;
         for (const track of this.tracks) {
           track.mesh.visible = track.glow.visible = track.ring.visible = track.trail.visible = track.arc.visible = false;
         }
@@ -169,14 +181,20 @@ export class MapScene {
           track.ring.visible = visible[2] ?? false;
           track.trail.visible = (visible[3] ?? false) && transition > 0.99;
           track.arc.visible = (visible[4] ?? false) && transition > 0.99;
+          const convoy = this.convoys.get(track.flight.id);
+          if (convoy) convoy.group.visible = true;
           this.renderer.resetState();
           this.renderer.render(this.scene3, this.camera);
+          if (convoy) convoy.group.visible = false;
           const projected = new THREE.Vector3().applyMatrix4(blended);
           if (track.flight.id === this.selectedId) {
             const canvas = this.map.getCanvas();
             canvas.dataset['aircraftX'] = String((projected.x + 1) / 2 * canvas.clientWidth);
             canvas.dataset['aircraftY'] = String((1 - projected.y) / 2 * canvas.clientHeight);
             canvas.dataset['aircraftScale'] = String(track.mesh.scale.x);
+            canvas.dataset['aircraftModel'] = String(track.mesh.userData['modelPath']);
+            canvas.dataset['arffTrucks'] = String(convoy ? 3 : 0);
+            canvas.dataset['arffProgress'] = convoy?.arrived ? 'arrived' : 'driving';
           }
           track.mesh.visible = track.glow.visible = track.ring.visible = track.trail.visible = track.arc.visible = false;
         }
@@ -214,9 +232,12 @@ export class MapScene {
     const t = this.clock.elapsedTime;
 
     for (const track of this.tracks) {
-      updateTrack(track, dt, t, this.map.getZoom());
+      updateTrack(track, this.motionPaused ? 0 : dt, t, this.map.getZoom());
       this.applyVisibility(track);
     }
+
+    for (const convoy of this.convoys.values()) { convoy.paused = this.motionPaused; convoy.update(dt, t, this.map.getZoom()); }
+    if (this.map.isStyleLoaded()) pulseAirportTargets(this.map, t, !this.motionPaused);
 
     // follow mode: keep the selected plane centred
     if (this.follow && this.selectedId && !this.map.isMoving() && t - this.lastFollowAt > 1.5) {
@@ -234,7 +255,9 @@ export class MapScene {
 
   async setFlights(flights: Flight[]): Promise<void> {
     const generation = ++this.flightGeneration;
+    if (this.map.getSource('sq-active-airports')) updateAirportTargets(this.map, flights);
     for (const t of this.tracks) disposeTrack(t, this.group);
+    for (const [id, convoy] of this.convoys) { if (!flights.some((f) => f.id === id && canDispatchArff(f))) { convoy.dispose(); this.convoys.delete(id); } }
     this.tracks = [];
     for (const f of flights) {
       const track = await createFlightTrack(f, this.group);
@@ -245,7 +268,23 @@ export class MapScene {
       this.tracks.push(track);
       this.applyVisibility(track);
     }
+    if (this.selectedId) this.setFocus(this.selectedId);
   }
+
+  dispatchArff(): string {
+    const track = this.tracks.find((t) => t.flight.id === this.selectedId);
+    if (!track || !canDispatchArff(track.flight)) return 'Available only for ground incidents';
+    if (this.convoys.has(track.flight.id)) return '3 ARFF trucks dispatched · simulation';
+    const route = arffTaxiwayRoute(aeroways as FeatureCollection<LineString>, [track.lon, track.lat]);
+    if (route.length < 2) return 'No connected taxiway route near this aircraft';
+    const convoy = new ArffConvoy(route);
+    this.convoys.set(track.flight.id, convoy);
+    this.group.add(convoy.group);
+    this.map.easeTo({ center: [track.lon, track.lat], zoom: 16, padding: this.focusPadding(), duration: 800 });
+    return '3 ARFF trucks dispatched · simulation';
+  }
+
+  setMotionPaused(paused: boolean): void { this.motionPaused = paused; }
 
   setFocus(id: string | null): void {
     this.selectedId = id;
@@ -322,6 +361,8 @@ export class MapScene {
     ++this.flightGeneration;
     for (const track of this.tracks) disposeTrack(track, this.group);
     this.tracks = [];
+    this.convoys.forEach((convoy) => convoy.dispose());
+    this.convoys.clear();
     this.renderer?.dispose();
     this.map.remove();
   }
