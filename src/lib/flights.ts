@@ -166,4 +166,3 @@ function nearestAirport(lat: number, lon: number): string {
     }
     }
     export { nearestAirport };
-}
