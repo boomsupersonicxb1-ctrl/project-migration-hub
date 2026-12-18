@@ -52,6 +52,114 @@ return h('div', { className: 'fixed right-3 top-1/2 z-20 flex -translate-y-1/2 f
 h('button', { 'aria-label': 'Zoom in', onClick: () => onZoom(0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '+'),
 h('button', { 'aria-label': 'Zoom out', onClick: () => onZoom(-0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '−')
 );
+}import React, { useEffect, useRef, useState } from 'react';
+const h = React.createElement;
+export function TopBar({ loading, count, alertsEnabled, onToggleAlerts }: {
+loading: boolean; live?: boolean; count: number; alertsEnabled: boolean; onToggleAlerts: () => void;
+}) {
+const btnStyle = alertsEnabled
+? 'rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg border-emergency bg-emergency/25 text-white'
+: 'rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg border-white/15 bg-white/10 text-dim';
+return h('div', { className: 'pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between bg-linear-to-b from-night/85 to-transparent px-4 pb-2 pt-[calc(env(safe-area-inset-top,0px)+12px)]' },
+h('div', null,
+h('div', { className: 'text-[17px] font-extrabold tracking-[0.12em]' }, 'SQUAWK', h('span', { className: 'text-emergency' }, '3D')),
+h('div', { className: 'text-[10px] font-medium tracking-[0.2em] text-dim' }, 'BY RUNWAY REPORT')
+),
+h('div', { className: 'pointer-events-auto flex items-center gap-2' },
+h('button', { onClick: onToggleAlerts, className: btnStyle }, alertsEnabled ? '🔔 Alerts ON' : '🔕 Alerts'),
+h('div', { className: 'flex items-center gap-2 rounded-full border border-white/15 bg-glass px-2.5 py-1 text-[11px] backdrop-blur-lg' },
+h('span', { className: 'inline-block h-[7px] w-[7px] rounded-full bg-live animate-pulse' }),
+h('span', null, loading ? 'Scanning…' : 'Live · ' + count)
+)
+)
+);
+}
+export function ChipBar({ flights, selected, onSelect, loading }: {
+flights: Array<{ id: string; callsign: string; typeName: string; squawk: number; incidentNote?: string }>;
+selected: string | null; onSelect: (id: string | null) => void; loading: boolean; onAddCallsign?: (cs: string) => void;
+}) {
+if (!loading && flights.length === 0) {
+return h('div', { className: 'pointer-events-none fixed inset-x-4 top-[calc(env(safe-area-inset-top,0px)+64px)] z-20 flex justify-center' },
+h('div', { className: 'rounded-full border border-white/15 bg-glass px-3.5 py-1 text-[11px] text-dim backdrop-blur-lg' },
+'100% Live ADS-B · 0 active 7700 / 7600 / 7500 emergencies right now'
+)
+);
+}
+return h('div', { className: 'fixed inset-x-0 top-[calc(env(safe-area-inset-top,0px)+64px)] z-20 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]' },
+flights.map((f) => {
+const chipCls = selected === f.id
+? 'flex-none rounded-xl border px-3 py-[7px] text-xs font-semibold backdrop-blur-lg border-white/60 bg-white/15'
+: 'flex-none rounded-xl border px-3 py-[7px] text-xs font-semibold backdrop-blur-lg border-white/15 bg-glass';
+const badgeCls = f.incidentNote || f.squawk === 7700 || f.squawk === 7500
+? 'ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-emergency text-white'
+: 'ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-warning text-black';
+return h('button', { key: f.id, onClick: () => onSelect(selected === f.id ? null : f.id), className: chipCls },
+f.callsign,
+h('em', { className: 'ml-1.5 font-medium not-italic text-dim' }, f.typeName),
+h('span', { className: badgeCls }, f.incidentNote ? 'INCIDENT' : f.squawk)
+);
+})
+);
+}
+export function ZoomControls({ onZoom }: { onZoom: (d: number) => void }) {
+return h('div', { className: 'fixed right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2' },
+h('button', { 'aria-label': 'Zoom in', onClick: () => onZoom(0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '+'),
+h('button', { 'aria-label': 'Zoom out', onClick: () => onZoom(-0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '−')
+);
+import React, { useEffect, useRef, useState } from 'react';
+const h = React.createElement;
+export function TopBar({ loading, count, alertsEnabled, onToggleAlerts }: {
+loading: boolean; live?: boolean; count: number; alertsEnabled: boolean; onToggleAlerts: () => void;
+}) {
+const btnStyle = alertsEnabled
+? 'rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg border-emergency bg-emergency/25 text-white'
+: 'rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg border-white/15 bg-white/10 text-dim';
+return h('div', { className: 'pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between bg-linear-to-b from-night/85 to-transparent px-4 pb-2 pt-[calc(env(safe-area-inset-top,0px)+12px)]' },
+h('div', null,
+h('div', { className: 'text-[17px] font-extrabold tracking-[0.12em]' }, 'SQUAWK', h('span', { className: 'text-emergency' }, '3D')),
+h('div', { className: 'text-[10px] font-medium tracking-[0.2em] text-dim' }, 'BY RUNWAY REPORT')
+),
+h('div', { className: 'pointer-events-auto flex items-center gap-2' },
+h('button', { onClick: onToggleAlerts, className: btnStyle }, alertsEnabled ? '🔔 Alerts ON' : '🔕 Alerts'),
+h('div', { className: 'flex items-center gap-2 rounded-full border border-white/15 bg-glass px-2.5 py-1 text-[11px] backdrop-blur-lg' },
+h('span', { className: 'inline-block h-[7px] w-[7px] rounded-full bg-live animate-pulse' }),
+h('span', null, loading ? 'Scanning…' : 'Live · ' + count)
+)
+)
+);
+}
+export function ChipBar({ flights, selected, onSelect, loading }: {
+flights: Array<{ id: string; callsign: string; typeName: string; squawk: number; incidentNote?: string }>;
+selected: string | null; onSelect: (id: string | null) => void; loading: boolean; onAddCallsign?: (cs: string) => void;
+}) {
+if (!loading && flights.length === 0) {
+return h('div', { className: 'pointer-events-none fixed inset-x-4 top-[calc(env(safe-area-inset-top,0px)+64px)] z-20 flex justify-center' },
+h('div', { className: 'rounded-full border border-white/15 bg-glass px-3.5 py-1 text-[11px] text-dim backdrop-blur-lg' },
+'100% Live ADS-B · 0 active 7700 / 7600 / 7500 emergencies right now'
+)
+);
+}
+return h('div', { className: 'fixed inset-x-0 top-[calc(env(safe-area-inset-top,0px)+64px)] z-20 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]' },
+flights.map((f) => {
+const chipCls = selected === f.id
+? 'flex-none rounded-xl border px-3 py-[7px] text-xs font-semibold backdrop-blur-lg border-white/60 bg-white/15'
+: 'flex-none rounded-xl border px-3 py-[7px] text-xs font-semibold backdrop-blur-lg border-white/15 bg-glass';
+const badgeCls = f.incidentNote || f.squawk === 7700 || f.squawk === 7500
+? 'ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-emergency text-white'
+: 'ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-warning text-black';
+return h('button', { key: f.id, onClick: () => onSelect(selected === f.id ? null : f.id), className: chipCls },
+f.callsign,
+h('em', { className: 'ml-1.5 font-medium not-italic text-dim' }, f.typeName),
+h('span', { className: badgeCls }, f.incidentNote ? 'INCIDENT' : f.squawk)
+);
+})
+);
+}
+export function ZoomControls({ onZoom }: { onZoom: (d: number) => void }) {
+return h('div', { className: 'fixed right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2' },
+h('button', { 'aria-label': 'Zoom in', onClick: () => onZoom(0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '+'),
+h('button', { 'aria-label': 'Zoom out', onClick: () => onZoom(-0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '−')
+);
 }
 export function HudCard(props: {
     data: {
@@ -68,26 +176,55 @@ export function HudCard(props: {
     const [copied, setCopied] = useState(false);
     const [channel, setChannel] = useState<'TWR' | 'APP' | 'GND'>('TWR');
     const [playing, setPlaying] = useState(false);
+    const [transcript, setTranscript] = useState('');
     const audioRef = useRef<HTMLAudioElement | null>(null);
+    const recRef = useRef<{ stop: () => void } | null>(null);
     const isUrgent = Boolean(data.incidentNote) || data.squawk === 7700 || data.squawk === 7500;
-    useEffect(() => {
-    setPlaying(false);
+    const stopAllAudio = () => {
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    if (recRef.current) { try { recRef.current.stop(); } catch { /* ignore */ } recRef.current = null; }
+    setPlaying(false);
+    };
+    useEffect(() => {
+    stopAllAudio();
+    setTranscript('');
     }, [data.callsign, channel]);
     const streamUrl = data.atcStreamUrl
     ? data.atcStreamUrl.replace(/(twr|app|gnd)/i, '' + channel.toLowerCase())
     : null;
+    const startSpeechCaption = () => {
+    const w = window as unknown as { SpeechRecognition?: new () => { continuous: boolean; interimResults: boolean; lang: string; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; start: () => void; stop: () => void }; webkitSpeechRecognition?: new () => { continuous: boolean; interimResults: boolean; lang: string; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; start: () => void; stop: () => void } };
+    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SR) { setTranscript('Live captioning requires Chrome/Edge.'); return; }
+    try {
+    const rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-US';
+    rec.onresult = (e) => {
+    let text = '';
+    for (let i = Math.max(0, e.results.length - 3); i < e.results.length; i++) {
+    text += e.results[i].transcript + ' ';
+    }
+    setTranscript(text.trim().toUpperCase());
+    };
+    rec.start();
+    recRef.current = rec;
+    setTranscript('LISTENING TO ' + channel + ' RADIO…');
+    } catch { setTranscript('Unable to start live transcript.'); }
+    };
     const toggleAudio = async () => {
     if (!streamUrl) return;
-    if (playing && audioRef.current) { audioRef.current.pause(); setPlaying(false); return; }
+    if (playing) { stopAllAudio(); return; }
     try {
     const a = new Audio(streamUrl);
     a.crossOrigin = 'anonymous';
-    a.onerror = () => setPlaying(false);
+    a.onerror = () => stopAllAudio();
     audioRef.current = a;
     await a.play();
     setPlaying(true);
-    } catch { setPlaying(false); }
+    startSpeechCaption();
+    } catch { stopAllAudio(); }
     };
     const copy = async () => {
     try { await navigator.clipboard.writeText(data.alertText); } catch { /* ignore */ }
@@ -144,6 +281,9 @@ export function HudCard(props: {
     h('span', { className: 'truncate text-[11px] text-dim' }, (data.atcLabel.split(' ').at(0) || '') + ' ' + channel)
     )
     : h('p', { className: 'mt-1 text-[12px] font-semibold text-dim' }, data.atcLabel)
+    ),
+    playing && h('div', { className: 'col-span-2 rounded-xl border border-live/30 bg-black/50 px-3 py-2 font-mono text-[11px] leading-snug text-live' },
+    transcript || 'LISTENING TO LIVE ATC…'
     )
     ),
     h('div', { className: 'mt-3 flex gap-2' },
