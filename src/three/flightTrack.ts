@@ -47,7 +47,7 @@ return glowTexture;
 export async function createFlightTrack(
 flight: Flight,
 world: THREE.Group,
-): Promise {
+): Promise<FlightTrack> {
 const livery = (await import('@/data/liveries')).liveryFor(flight.callsign);
 const col = flight.squawk === 7700 ? RED : AMBER;
 const mesh = await buildAircraftModel(livery, {
@@ -168,7 +168,7 @@ track.bank += (targetBank - track.bank) * Math.min(1, dt * 4);
 let pitchDeg = 0;
 if (F.demo && track.initialAlt > 100) {
 const timeScale = zoom <= 5 ? 25 : 1;
-const speedKts = Math.max(150, F.speed || 380);
+const speedKts = Math.max(150, F.gs || 380);
 const distM = speedKts * 0.514444 * dt * timeScale;
 const stepDeg = (distM / EARTH_R) / DEG;
 [track.lat, track.lon] = moveAlong(track.lat, track.lon, track.heading, stepDeg);
@@ -199,11 +199,11 @@ pitchDeg = 0;
 track.lat = F.lat;
 track.lon = F.lon;
 track.heading = F.heading;
-if (F.alt > 60 && F.alt < 4500 && (F.vspeed || 0) < -300) {
+if (F.alt > 60 && F.alt < 4500 && (F.vs || 0) < -300) {
 pitchDeg = -3.0;
-} else if (F.alt >= 5 && F.alt <= 60 && (F.vspeed || 0) < -100) {
+} else if (F.alt >= 5 && F.alt <= 60 && (F.vs || 0) < -100) {
 pitchDeg = 2.0;
-} else if (F.alt > 50 && F.alt < 5000 && (F.vspeed || 0) > 400) {
+} else if (F.alt > 50 && F.alt < 5000 && (F.vs || 0) > 400) {
 pitchDeg = 8.0;
 }
 }

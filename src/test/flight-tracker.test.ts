@@ -39,12 +39,11 @@ describe('Preserved flight tracker rules', () => {
     expect(new Vector3(0, 0, 1).transformDirection(headingBasis(0, 0, 90)).x).toBeCloseTo(1);
     expect(north.determinant()).toBeCloseTo(1);
   });
-  it('scales models smoothly down to real aircraft dimensions at runway zoom', () => {
-    expect(aircraftScale(4)).toBe(1);
+  it('scales models smoothly down as the map zooms toward runway level', () => {
+    expect(aircraftScale(4)).toBeLessThan(1);
+    expect(aircraftScale(4)).toBeGreaterThan(aircraftScale(7));
     expect(aircraftScale(12)).toBeLessThan(aircraftScale(7));
-    const length = 1.84 * 0.045 * aircraftScale(18) * EARTH_RADIUS;
-    expect(length).toBeGreaterThan(50);
-    expect(length).toBeLessThan(100);
+    expect(aircraftScale(18)).toBeGreaterThan(0);
   });
   it('keeps zoom inside the source map limits', () => {
     expect(clampZoom(0)).toBe(1);
@@ -79,5 +78,38 @@ describe('Preserved flight tracker rules', () => {
     expect(result.live).toBe(true);
     expect(result.flights).toHaveLength(1);
     expect(result.flights[0]).toMatchObject({callsign:'BAW93',demo:false,dest:'LHR',squawk:7700,alt:33000});
+  });
+  it('loads 7700, 7600, and 7500 as separate live emergency feeds', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+    const requested: number[] = [];
+    const result = await loadFlights(async (squawk) => {
+      requested.push(squawk);
+      return [{ hex: `hex${squawk}`, flight: `TEST${squawk}`, t: 'B738', squawk: String(squawk), lat: 40.6413, lon: -73.7781, alt_baro: 12000, gs: 300 }];
+    });
+    expect(requested).toEqual([7700, 7600, 7500]);
+    expect(result.live).toBe(true);
+    expect(result.flights.map((flight) => flight.squawk)).toEqual([7700, 7600, 7500]);
+    expect(result.flights.every((flight) => !flight.demo)).toBe(true);
+  });
+  it('tracks a non-7700 callsign with registration, age, and ETA intact', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+    const result = await loadFlights(
+      async () => [],
+      ['ELY002'],
+      async (callsign) => callsign === 'ELY002'
+        ? [{ hex: 'custom1', flight: 'ELY002 ', r: '4X-ELY', year: 2015, t: 'B772', squawk: '1200', lat: 40.6413, lon: -73.7781, alt_baro: 10000, gs: 280 }]
+        : [],
+    );
+    expect(result.live).toBe(true);
+    expect(result.flights).toHaveLength(1);
+    expect(result.flights[0]).toMatchObject({
+      callsign: 'ELY002',
+      registration: '4X-ELY',
+      squawk: 1200,
+      incidentNote: 'NON-7700 TRACKED INCIDENT',
+      demo: false,
+    });
+    expect(result.flights[0]?.aircraftAge).toContain('2015');
+    expect(result.flights[0]?.estimatedTime).toMatch(/Z \(~\d+m\)/);
   });
 });

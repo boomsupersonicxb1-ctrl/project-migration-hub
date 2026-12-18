@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useServerFn } from '@tanstack/react-start';
 import { MapScene } from '@/three/MapScene';
-import { fetchSquawk, loadFlights, type Flight } from '@/lib/flights';
+import { loadFlights, type Flight } from '@/lib/flights';
+import { getCallsignFeed, getSquawkFeed } from '@/lib/flights.functions';
 import { liveryFor } from '@/data/liveries';
 import { SHAPE_LABEL } from '@/data/aircraftTypes';
 import { AIRPORTS } from '@/data/airports';
@@ -8,125 +10,234 @@ import { greatCircleAngle, radiansToNm } from '@/lib/geo';
 import { TopBar, ChipBar, ZoomControls, HudCard } from '@/components/Ui';
 import { canDispatchArff } from '@/lib/arff';
 
-const h = React.createElement;
-
 const ATC: Record<string, { label: string; url: string }> = {
-  KJFK: { label: 'JFK Tower', url: 'https://liveatc.net' },
-  JFK: { label: 'JFK Tower', url: 'https://liveatc.net' },
-  KLAX: { label: 'LAX Tower', url: 'https://liveatc.net' },
-  LAX: { label: 'LAX Tower', url: 'https://liveatc.net' },
-  KORD: { label: 'ORD Tower', url: 'https://liveatc.net' },
-  ORD: { label: 'ORD Tower', url: 'https://liveatc.net' },
-  KATL: { label: 'ATL Tower', url: 'https://liveatc.net' },
-  ATL: { label: 'ATL Tower', url: 'https://liveatc.net' },
-  KDCA: { label: 'DCA Tower', url: 'https://liveatc.net' },
-  DCA: { label: 'DCA Tower', url: 'https://liveatc.net' },
-  KSFO: { label: 'SFO Tower', url: 'https://liveatc.net' },
-  SFO: { label: 'SFO Tower', url: 'https://liveatc.net' },
+  KJFK: { label: 'JFK Tower', url: 'https://s1-bos.liveatc.net/kjfk_twr' },
+  JFK: { label: 'JFK Tower', url: 'https://s1-bos.liveatc.net/kjfk_twr' },
+  KLAX: { label: 'LAX Tower', url: 'https://s1-fmt2.liveatc.net/klax_twr' },
+  LAX: { label: 'LAX Tower', url: 'https://s1-fmt2.liveatc.net/klax_twr' },
+  KORD: { label: 'ORD Tower', url: 'https://s1-bos.liveatc.net/kord_twr' },
+  ORD: { label: 'ORD Tower', url: 'https://s1-bos.liveatc.net/kord_twr' },
+  KATL: { label: 'ATL Tower', url: 'https://s1-bos.liveatc.net/katl_twr' },
+  ATL: { label: 'ATL Tower', url: 'https://s1-bos.liveatc.net/katl_twr' },
+  KDCA: { label: 'DCA Tower', url: 'https://s1-bos.liveatc.net/kdca1_twr' },
+  DCA: { label: 'DCA Tower', url: 'https://s1-bos.liveatc.net/kdca1_twr' },
+  KSFO: { label: 'SFO Tower', url: 'https://s1-fmt2.liveatc.net/ksfo_twr' },
+  SFO: { label: 'SFO Tower', url: 'https://s1-fmt2.liveatc.net/ksfo_twr' },
 };
 
 function chime() {
   try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new Ctx();
-    const osc = ctx.createOscillator();
-    osc.frequency.setValueAtTime(980, ctx.currentTime);
-    osc.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.18);
-  } catch { /* ignore */ }
+    const AudioContextConstructor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const context = new AudioContextConstructor();
+    const oscillator = context.createOscillator();
+    oscillator.frequency.setValueAtTime(980, context.currentTime);
+    oscillator.connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.18);
+  } catch {
+    // Audio alerts are optional when the browser blocks audio.
+  }
 }
 
 export default function FlightTracker() {
+  const fetchFeed = useServerFn(getSquawkFeed);
+  const fetchCallsign = useServerFn(getCallsignFeed);
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<MapScene | null>(null);
   const seenRef = useRef<Set<string>>(new Set());
-  const [flights, setFlights] = useState<Array<Flight>>(() => new Array<Flight>());
-  const [tracked, setTracked] = useState<Array<string>>(() => new Array<string>());
+  const [flights, setFlights] = useState<Flight[]>([]);
+  const [tracked, setTracked] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [live, setLive] = useState(true);
   const [alerts, setAlerts] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [follow, setFollow] = useState(false);
   const [isolate, setIsolate] = useState(false);
   const [view3d, setView3d] = useState(true);
-  const [arff, setArff] = useState('');
+  const [arffStatus, setArffStatus] = useState('');
 
   useEffect(() => {
     if (!containerRef.current) return;
     const scene = new MapScene(containerRef.current, (id) => setSelected(id));
     sceneRef.current = scene;
-    let dead = false;
+    return () => {
+      scene.dispose();
+      sceneRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+
+    const requestFeed = (squawk: number) => {
+      if (squawk !== 7700 && squawk !== 7600 && squawk !== 7500) {
+        return Promise.resolve([]);
+      }
+      return fetchFeed({ data: { squawk } });
+    };
+    const requestCallsign = (callsign: string) => fetchCallsign({ data: { callsign } });
+
     const load = async () => {
-      const { flights: f } = await loadFlights(fetchSquawk, tracked);
-      if (dead) return;
-      for (const fl of f) {
-        if (!seenRef.current.has(fl.id)) {
-          seenRef.current.add(fl.id);
-          if (alerts) {
-            chime();
-            setBanner('🚨 ' + fl.callsign + ' (' + fl.typeName + ') · ' + Math.round(fl.alt).toLocaleString() + ' ft');
-          }
+      const { flights: nextFlights, live: isLive } = await loadFlights(
+        requestFeed,
+        tracked,
+        requestCallsign,
+      );
+      if (disposed) return;
+
+      for (const flight of nextFlights) {
+        if (seenRef.current.has(flight.id)) continue;
+        seenRef.current.add(flight.id);
+        if (alerts) {
+          chime();
+          setBanner(
+            `🚨 ${flight.callsign} (${flight.typeName}) · ${Math.round(flight.alt).toLocaleString()} ft`,
+          );
         }
       }
-      setFlights(f);
+
+      setFlights(nextFlights);
+      setLive(isLive);
       setLoading(false);
-      await scene.setFlights(f);
+      await sceneRef.current?.setFlights(nextFlights);
     };
-    load();
-    const iv = setInterval(load, 15_000);
-    return () => { dead = true; clearInterval(iv); scene.dispose(); sceneRef.current = null; };
-  }, [alerts, tracked]);
 
-  useEffect(() => { setArff(''); sceneRef.current?.setFocus(selected); }, [selected]);
-  useEffect(() => { sceneRef.current?.setFollow(follow); }, [follow]);
-  useEffect(() => { sceneRef.current?.setIsolate(isolate); }, [isolate, selected]);
+    void load();
+    const interval = setInterval(() => void load(), 15_000);
+    return () => {
+      disposed = true;
+      clearInterval(interval);
+    };
+  }, [alerts, tracked, fetchFeed, fetchCallsign]);
 
-  const sel = useMemo(() => flights.find((f) => f.id === selected), [selected, flights]);
-  const hud = useMemo(() => {
-    if (!sel) return null;
-    const ap = AIRPORTS[sel.dest];
-    if (!ap) return null;
-    const liv = liveryFor(sel.callsign);
-    const d = radiansToNm(greatCircleAngle(sel.lat, sel.lon, ap.lat, ap.lon));
-    const atc = ATC[sel.dest.toUpperCase()];
+  useEffect(() => {
+    setArffStatus('');
+    sceneRef.current?.setFocus(selected);
+    if (!selected) return;
+
+    const card = document.querySelector('.flight-hud');
+    if (!card) return;
+    let lastWidth = card.getBoundingClientRect().width;
+    let lastHeight = card.getBoundingClientRect().height;
+    const observer = new ResizeObserver(() => {
+      const { width, height } = card.getBoundingClientRect();
+      if (width === lastWidth && height === lastHeight) return;
+      lastWidth = width;
+      lastHeight = height;
+      sceneRef.current?.refreshFraming();
+    });
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [selected]);
+
+  useEffect(() => {
+    sceneRef.current?.setFollow(follow);
+  }, [follow]);
+
+  useEffect(() => {
+    sceneRef.current?.setIsolate(isolate);
+  }, [isolate, selected]);
+
+  const selectedFlight = useMemo(
+    () => flights.find((flight) => flight.id === selected),
+    [selected, flights],
+  );
+
+  const hudData = useMemo(() => {
+    if (!selectedFlight) return null;
+    const airport = AIRPORTS[selectedFlight.dest];
+    if (!airport) return null;
+    const livery = liveryFor(selectedFlight.callsign);
+    const distance = radiansToNm(
+      greatCircleAngle(
+        selectedFlight.lat,
+        selectedFlight.lon,
+        airport.lat,
+        airport.lon,
+      ),
+    );
+    const atc = ATC[selectedFlight.dest.toUpperCase()];
+
     return {
-      callsign: sel.callsign,
-      airline: liv.name,
-      routeLabel: sel.origin + ' → ' + sel.dest,
-      typeLabel: sel.typeName + ' · ' + SHAPE_LABEL[sel.shape],
-      registration: sel.registration,
-      aircraftAge: sel.aircraftAge,
-      scheduledTime: sel.scheduledTime,
-      estimatedTime: sel.estimatedTime,
-      incidentNote: sel.incidentNote,
-      alt: Math.round(sel.alt).toLocaleString(),
-      vs: (sel.vs > 0 ? '▲ +' : sel.vs < 0 ? '▼ ' : '') + Math.round(sel.vs),
-      diversion: ap.name + ' (' + sel.dest + ') · ' + d + ' nm',
-      squawk: sel.squawk,
+      callsign: selectedFlight.callsign,
+      airline: livery.name,
+      routeLabel: `${selectedFlight.origin} → ${selectedFlight.dest}`,
+      typeLabel: `${selectedFlight.typeName} · ${SHAPE_LABEL[selectedFlight.shape]}`,
+      registration: selectedFlight.registration,
+      aircraftAge: selectedFlight.aircraftAge,
+      scheduledTime: selectedFlight.scheduledTime,
+      estimatedTime: selectedFlight.estimatedTime,
+      ...(selectedFlight.incidentNote ? { incidentNote: selectedFlight.incidentNote } : {}),
+      alt: Math.round(selectedFlight.alt).toLocaleString(),
+      vs: `${selectedFlight.vs > 0 ? '▲ +' : selectedFlight.vs < 0 ? '▼ ' : ''}${Math.round(selectedFlight.vs)}`,
+      diversion: `${airport.name} (${selectedFlight.dest}) · ${distance} nm`,
+      squawk: selectedFlight.squawk,
+      acars: 'No messages',
       atcLabel: atc ? atc.label : 'No U.S. feed',
       atcStreamUrl: atc ? atc.url : null,
-      groundSpeed: String(Math.round(sel.gs)),
-      airborne: sel.alt > 100,
-      alertText: '🚨 BREAKING: ' + sel.callsign + ' (' + liv.name + ' ' + sel.typeName + ') at ' + Math.round(sel.alt).toLocaleString() + ' ft near ' + sel.dest + ' via @Runway_ReportUK',
+      groundSpeed: String(Math.round(selectedFlight.gs)),
+      airborne: selectedFlight.alt > 100,
+      alertText: `🚨 BREAKING: ${selectedFlight.callsign} (${livery.name} ${selectedFlight.typeName}) at ${Math.round(selectedFlight.alt).toLocaleString()} ft near ${selectedFlight.dest} via @Runway_ReportUK`,
     };
-  }, [sel]);
+  }, [selectedFlight]);
 
-  return h('div', { className: 'fixed inset-0 bg-night text-ink' },
-    h('div', { ref: containerRef, style: { position: 'absolute', inset: 0, width: '100%', height: '100%' } }),
-    h(TopBar, { loading, count: flights.length, alertsEnabled: alerts, onToggleAlerts: () => { setAlerts((v) => !v); chime(); } }),
-    h(ChipBar, { flights, selected, onSelect: setSelected, loading, onAddCallsign: (cs: string) => setTracked((p) => (p.includes(cs) ? p : [...p, cs])) }),
-    banner && h('div', { className: 'fixed inset-x-4 top-36 z-30 mx-auto flex max-w-[460px] justify-between rounded-xl bg-emergency px-3.5 py-2 text-xs font-bold text-white' }, h('span', null, banner), h('button', { onClick: () => setBanner(null) }, '✕')),
-    h(ZoomControls, { onZoom: (d: number) => sceneRef.current?.zoomBy(d) }),
-    hud && sel && h(HudCard, {
-      data: hud, canDispatch: canDispatchArff(sel), arffStatus: arff,
-      onDispatch: () => setArff(sceneRef.current?.dispatchArff(sel.id) || ''),
-      onClose: () => setSelected(null),
-      onReplay: () => sceneRef.current?.setFocus(sel.id),
-      onToggle3d: () => setView3d((v) => { sceneRef.current?.setTilt(!v); return !v; }),
-      onToggleFollow: () => setFollow((v) => !v),
-      onToggleIsolate: () => setIsolate((v) => !v),
-      follow, isolate, view3d,
-    })
+  return (
+    <div className="fixed inset-0 bg-night text-ink [font-family:-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,sans-serif]">
+      <div
+        ref={containerRef}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
+      />
+      <TopBar
+        loading={loading}
+        live={live}
+        count={flights.length}
+        alertsEnabled={alerts}
+        onToggleAlerts={() => {
+          setAlerts((value) => !value);
+          chime();
+        }}
+      />
+      <ChipBar
+        flights={flights}
+        selected={selected}
+        onSelect={setSelected}
+        loading={loading}
+        onAddCallsign={(callsign) =>
+          setTracked((current) => (current.includes(callsign) ? current : [...current, callsign]))
+        }
+      />
+      {banner && (
+        <div className="fixed inset-x-4 top-36 z-30 mx-auto flex max-w-[460px] justify-between rounded-xl bg-emergency px-3.5 py-2 text-xs font-bold text-white">
+          <span>{banner}</span>
+          <button type="button" aria-label="Dismiss alert" onClick={() => setBanner(null)}>
+            ✕
+          </button>
+        </div>
+      )}
+      <ZoomControls onZoom={(delta) => sceneRef.current?.zoomBy(delta)} />
+      {hudData && selectedFlight && (
+        <HudCard
+          data={hudData}
+          canDispatch={canDispatchArff(selectedFlight)}
+          arffStatus={arffStatus}
+          onDispatch={() => setArffStatus(sceneRef.current?.dispatchArff() ?? 'Map is loading')}
+          onClose={() => setSelected(null)}
+          onReplay={() => sceneRef.current?.replay()}
+          onToggle3d={() => {
+            const next = !view3d;
+            setView3d(next);
+            sceneRef.current?.setView3d(next);
+          }}
+          onToggleFollow={() => setFollow((value) => !value)}
+          onToggleIsolate={() => setIsolate((value) => !value)}
+          follow={follow}
+          isolate={isolate}
+          view3d={view3d}
+        />
+      )}
+    </div>
   );
 }

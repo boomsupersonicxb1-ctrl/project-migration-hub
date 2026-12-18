@@ -1,7 +1,6 @@
 # Current tasks
-- [ ] Load real airline GLBs with white fallback, correct heading and smooth runway sizing.
-- [ ] Recheck missing af_a319.glb and ual_7878.glb after the owner's response.
-- [ ] Showcase requested demo liveries and add simulated ground-only three-truck ARFF dispatch.
-- [ ] Finish compact 44vh card and repair airport glow errors from the prior request.
-- [ ] Verify models, ground dispatch, controls, card framing, and airport glow in the preview and tests.
+- [ ] Repair the flight feed, flight card, and tracker build errors without removing live radar or card features.
+- [ ] Keep server-side 7700/7600/7500 feeds and non-7700 callsign tracking working together.
+- [ ] Verify registration, age, ETA, Live ATC controls, map controls, and demo fallback in tests and the preview.
+- [ ] Recheck the previously added GLB aircraft, airport glow, compact card, and simulated ARFF dispatch in the preview.
 - [ ] Publishing waits on the owner's decision.
