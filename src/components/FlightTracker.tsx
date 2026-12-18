@@ -1,243 +1,155 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useServerFn } from '@tanstack/react-start';
-import { MapScene } from '@/three/MapScene';
-import { loadFlights, type Flight } from '@/lib/flights';
-import { getCallsignFeed, getSquawkFeed } from '@/lib/flights.functions';
-import { liveryFor } from '@/data/liveries';
-import { SHAPE_LABEL } from '@/data/aircraftTypes';
-import { AIRPORTS } from '@/data/airports';
-import { greatCircleAngle, radiansToNm } from '@/lib/geo';
-import { TopBar, ChipBar, ZoomControls, HudCard } from '@/components/Ui';
-import { canDispatchArff } from '@/lib/arff';
-
-const ATC: Record<string, { label: string; url: string }> = {
-  KJFK: { label: 'JFK Tower', url: 'https://s1-bos.liveatc.net/kjfk_twr' },
-  JFK: { label: 'JFK Tower', url: 'https://s1-bos.liveatc.net/kjfk_twr' },
-  KLAX: { label: 'LAX Tower', url: 'https://s1-fmt2.liveatc.net/klax_twr' },
-  LAX: { label: 'LAX Tower', url: 'https://s1-fmt2.liveatc.net/klax_twr' },
-  KORD: { label: 'ORD Tower', url: 'https://s1-bos.liveatc.net/kord_twr' },
-  ORD: { label: 'ORD Tower', url: 'https://s1-bos.liveatc.net/kord_twr' },
-  KATL: { label: 'ATL Tower', url: 'https://s1-bos.liveatc.net/katl_twr' },
-  ATL: { label: 'ATL Tower', url: 'https://s1-bos.liveatc.net/katl_twr' },
-  KDCA: { label: 'DCA Tower', url: 'https://s1-bos.liveatc.net/kdca1_twr' },
-  DCA: { label: 'DCA Tower', url: 'https://s1-bos.liveatc.net/kdca1_twr' },
-  KSFO: { label: 'SFO Tower', url: 'https://s1-fmt2.liveatc.net/ksfo_twr' },
-  SFO: { label: 'SFO Tower', url: 'https://s1-fmt2.liveatc.net/ksfo_twr' },
+import React, { useEffect, useRef, useState } from 'react';
+const h = React.createElement;
+export function TopBar({ loading, count, alertsEnabled, onToggleAlerts }: {
+loading: boolean; live?: boolean; count: number; alertsEnabled: boolean; onToggleAlerts: () => void;
+}) {
+return h('div', { className: 'pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between bg-linear-to-b from-night/85 to-transparent px-4 pb-2 pt-[calc(env(safe-area-inset-top,0px)+12px)]' },
+h('div', null,
+h('div', { className: 'text-[17px] font-extrabold tracking-[0.12em]' }, 'SQUAWK', h('span', { className: 'text-emergency' }, '3D')),
+h('div', { className: 'text-[10px] font-medium tracking-[0.2em] text-dim' }, 'BY RUNWAY REPORT')
+),
+h('div', { className: 'pointer-events-auto flex items-center gap-2' },
+h('button', {
+onClick: onToggleAlerts,
+className: rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg ${alertsEnabled ? 'border-emergency bg-emergency/25 text-white' : 'border-white/15 bg-white/10 text-dim'}
+}, alertsEnabled ? '🔔 Alerts ON' : '🔕 Alerts'),
+h('div', { className: 'flex items-center gap-2 rounded-full border border-white/15 bg-glass px-2.5 py-1 text-[11px] backdrop-blur-lg' },
+h('span', { className: 'inline-block h-[7px] w-[7px] rounded-full bg-live animate-pulse' }),
+h('span', null, loading ? 'Scanning…' : Live · ${count})
+)
+)
+);
+}
+export function ChipBar({ flights, selected, onSelect, loading }: {
+flights: Array<{ id: string; callsign: string; typeName: string; squawk: number; incidentNote?: string }>;
+selected: string | null; onSelect: (id: string | null) => void; loading: boolean; onAddCallsign?: (cs: string) => void;
+}) {
+if (!loading && flights.length === 0) {
+return h('div', { className: 'pointer-events-none fixed inset-x-4 top-[calc(env(safe-area-inset-top,0px)+64px)] z-20 flex justify-center' },
+h('div', { className: 'rounded-full border border-white/15 bg-glass px-3.5 py-1 text-[11px] text-dim backdrop-blur-lg' },
+'100% Live ADS-B · 0 active 7700 / 7600 / 7500 emergencies right now'
+)
+);
+}
+return h('div', { className: 'fixed inset-x-0 top-[calc(env(safe-area-inset-top,0px)+64px)] z-20 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]' },
+flights.map((f) => h('button', {
+key: f.id,
+onClick: () => onSelect(selected === f.id ? null : f.id),
+className: flex-none rounded-xl border px-3 py-[7px] text-xs font-semibold backdrop-blur-lg ${selected === f.id ? 'border-white/60 bg-white/15' : 'border-white/15 bg-glass'}
+},
+f.callsign,
+h('em', { className: 'ml-1.5 font-medium not-italic text-dim' }, f.typeName),
+h('span', { className: ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${f.incidentNote || f.squawk === 7700 || f.squawk === 7500 ? 'bg-emergency text-white' : 'bg-warning text-black'} }, f.incidentNote ? 'INCIDENT' : f.squawk)
+))
+);
+}
+export function ZoomControls({ onZoom }: { onZoom: (d: number) => void }) {
+return h('div', { className: 'fixed right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2' },
+h('button', { 'aria-label': 'Zoom in', onClick: () => onZoom(0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '+'),
+h('button', { 'aria-label': 'Zoom out', onClick: () => onZoom(-0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '−')
+);
+}
+export function HudCard(props: {
+data: {
+callsign: string; airline: string; routeLabel: string; typeLabel: string;
+registration: string; aircraftAge: string; scheduledTime: string; estimatedTime: string;
+incidentNote?: string; alt: string; vs: string; diversion: string; squawk: number;
+atcLabel: string; atcStreamUrl: string | null; groundSpeed: string; airborne: boolean; alertText: string;
 };
-
-function chime() {
-  try {
-    const AudioContextConstructor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const context = new AudioContextConstructor();
-    const oscillator = context.createOscillator();
-    oscillator.frequency.setValueAtTime(980, context.currentTime);
-    oscillator.connect(context.destination);
-    oscillator.start();
-    oscillator.stop(context.currentTime + 0.18);
-  } catch {
-    // Audio alerts are optional when the browser blocks audio.
-  }
-}
-
-export default function FlightTracker() {
-  const fetchFeed = useServerFn(getSquawkFeed);
-  const fetchCallsign = useServerFn(getCallsignFeed);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const sceneRef = useRef<MapScene | null>(null);
-  const seenRef = useRef<Set<string>>(new Set());
-  const [flights, setFlights] = useState<Flight[]>([]);
-  const [tracked, setTracked] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [live, setLive] = useState(true);
-  const [alerts, setAlerts] = useState(false);
-  const [banner, setBanner] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [follow, setFollow] = useState(false);
-  const [isolate, setIsolate] = useState(false);
-  const [view3d, setView3d] = useState(true);
-  const [arffStatus, setArffStatus] = useState('');
-
-  useEffect(() => {
-    if (!containerRef.current) return;
-    const scene = new MapScene(containerRef.current, (id) => setSelected(id));
-    sceneRef.current = scene;
-    return () => {
-      scene.dispose();
-      sceneRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    let disposed = false;
-
-    const requestFeed = (squawk: number) => {
-      if (squawk !== 7700 && squawk !== 7600 && squawk !== 7500) {
-        return Promise.resolve([]);
-      }
-      return fetchFeed({ data: { squawk } });
-    };
-    const requestCallsign = (callsign: string) => fetchCallsign({ data: { callsign } });
-
-    const load = async () => {
-      const { flights: nextFlights, live: isLive } = await loadFlights(
-        requestFeed,
-        tracked,
-        requestCallsign,
-      );
-      if (disposed) return;
-
-      for (const flight of nextFlights) {
-        if (seenRef.current.has(flight.id)) continue;
-        seenRef.current.add(flight.id);
-        if (alerts) {
-          chime();
-          setBanner(
-            `🚨 ${flight.callsign} (${flight.typeName}) · ${Math.round(flight.alt).toLocaleString()} ft`,
-          );
-        }
-      }
-
-      setFlights(nextFlights);
-      setLive(isLive);
-      setLoading(false);
-      await sceneRef.current?.setFlights(nextFlights);
-    };
-
-    void load();
-    const interval = setInterval(() => void load(), 15_000);
-    return () => {
-      disposed = true;
-      clearInterval(interval);
-    };
-  }, [alerts, tracked, fetchFeed, fetchCallsign]);
-
-  useEffect(() => {
-    setArffStatus('');
-    sceneRef.current?.setFocus(selected);
-    if (!selected) return;
-
-    const card = document.querySelector('.flight-hud');
-    if (!card) return;
-    let lastWidth = card.getBoundingClientRect().width;
-    let lastHeight = card.getBoundingClientRect().height;
-    const observer = new ResizeObserver(() => {
-      const { width, height } = card.getBoundingClientRect();
-      if (width === lastWidth && height === lastHeight) return;
-      lastWidth = width;
-      lastHeight = height;
-      sceneRef.current?.refreshFraming();
-    });
-    observer.observe(card);
-    return () => observer.disconnect();
-  }, [selected]);
-
-  useEffect(() => {
-    sceneRef.current?.setFollow(follow);
-  }, [follow]);
-
-  useEffect(() => {
-    sceneRef.current?.setIsolate(isolate);
-  }, [isolate, selected]);
-
-  const selectedFlight = useMemo(
-    () => flights.find((flight) => flight.id === selected),
-    [selected, flights],
-  );
-
-  const hudData = useMemo(() => {
-    if (!selectedFlight) return null;
-    const airport = AIRPORTS[selectedFlight.dest];
-    if (!airport) return null;
-    const livery = liveryFor(selectedFlight.callsign);
-    const distance = radiansToNm(
-      greatCircleAngle(
-        selectedFlight.lat,
-        selectedFlight.lon,
-        airport.lat,
-        airport.lon,
-      ),
-    );
-    const atc = ATC[selectedFlight.dest.toUpperCase()];
-
-    return {
-      callsign: selectedFlight.callsign,
-      airline: livery.name,
-      routeLabel: `${selectedFlight.origin} → ${selectedFlight.dest}`,
-      typeLabel: `${selectedFlight.typeName} · ${SHAPE_LABEL[selectedFlight.shape]}`,
-      registration: selectedFlight.registration,
-      aircraftAge: selectedFlight.aircraftAge,
-      scheduledTime: selectedFlight.scheduledTime,
-      estimatedTime: selectedFlight.estimatedTime,
-      ...(selectedFlight.incidentNote ? { incidentNote: selectedFlight.incidentNote } : {}),
-      alt: Math.round(selectedFlight.alt).toLocaleString(),
-      vs: `${selectedFlight.vs > 0 ? '▲ +' : selectedFlight.vs < 0 ? '▼ ' : ''}${Math.round(selectedFlight.vs)}`,
-      diversion: `${airport.name} (${selectedFlight.dest}) · ${distance} nm`,
-      squawk: selectedFlight.squawk,
-      acars: 'No messages',
-      atcLabel: atc ? atc.label : 'No U.S. feed',
-      atcStreamUrl: atc ? atc.url : null,
-      groundSpeed: String(Math.round(selectedFlight.gs)),
-      airborne: selectedFlight.alt > 100,
-      alertText: `🚨 BREAKING: ${selectedFlight.callsign} (${livery.name} ${selectedFlight.typeName}) at ${Math.round(selectedFlight.alt).toLocaleString()} ft near ${selectedFlight.dest} via @Runway_ReportUK`,
-    };
-  }, [selectedFlight]);
-
-  return (
-    <div className="fixed inset-0 bg-night text-ink [font-family:-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,sans-serif]">
-      <div
-        ref={containerRef}
-        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
-      />
-      <TopBar
-        loading={loading}
-        live={live}
-        count={flights.length}
-        alertsEnabled={alerts}
-        onToggleAlerts={() => {
-          setAlerts((value) => !value);
-          chime();
-        }}
-      />
-      <ChipBar
-        flights={flights}
-        selected={selected}
-        onSelect={setSelected}
-        loading={loading}
-        onAddCallsign={(callsign) =>
-          setTracked((current) => (current.includes(callsign) ? current : [...current, callsign]))
-        }
-      />
-      {banner && (
-        <div className="fixed inset-x-4 top-36 z-30 mx-auto flex max-w-[460px] justify-between rounded-xl bg-emergency px-3.5 py-2 text-xs font-bold text-white">
-          <span>{banner}</span>
-          <button type="button" aria-label="Dismiss alert" onClick={() => setBanner(null)}>
-            ✕
-          </button>
-        </div>
-      )}
-      <ZoomControls onZoom={(delta) => sceneRef.current?.zoomBy(delta)} />
-      {hudData && selectedFlight && (
-        <HudCard
-          data={hudData}
-          canDispatch={canDispatchArff(selectedFlight)}
-          arffStatus={arffStatus}
-          onDispatch={() => setArffStatus(sceneRef.current?.dispatchArff() ?? 'Map is loading')}
-          onClose={() => setSelected(null)}
-          onReplay={() => sceneRef.current?.replay()}
-          onToggle3d={() => {
-            const next = !view3d;
-            setView3d(next);
-            sceneRef.current?.setView3d(next);
-          }}
-          onToggleFollow={() => setFollow((value) => !value)}
-          onToggleIsolate={() => setIsolate((value) => !value)}
-          follow={follow}
-          isolate={isolate}
-          view3d={view3d}
-        />
-      )}
-    </div>
-  );
-}
+canDispatch: boolean; arffStatus: string; onDispatch: () => void; onClose: () => void;
+onReplay: () => void; onToggle3d: () => void; onToggleFollow: () => void; onToggleIsolate: () => void;
+follow: boolean; isolate: boolean; view3d: boolean;
+}) {
+const { data, canDispatch, arffStatus, onDispatch, onClose, onReplay, onToggle3d, onToggleFollow, onToggleIsolate, follow, isolate, view3d } = props;
+const [copied, setCopied] = useState(false);
+const [channel, setChannel] = useState<'TWR' | 'APP' | 'GND'>('TWR');
+const [playing, setPlaying] = useState(false);
+const audioRef = useRef<HTMLAudioElement | null>(null);
+const isUrgent = Boolean(data.incidentNote) || data.squawk === 7700 || data.squawk === 7500;
+useEffect(() => {
+setPlaying(false);
+if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+}, [data.callsign, channel]);
+const streamUrl = data.atcStreamUrl
+? data.atcStreamUrl.replace(/_(twr|app|gnd)/i, _${channel.toLowerCase()})
+: null;
+const toggleAudio = async () => {
+if (!streamUrl) return;
+if (playing && audioRef.current) { audioRef.current.pause(); setPlaying(false); return; }
+try {
+const a = new Audio(streamUrl);
+a.crossOrigin = 'anonymous';
+a.onerror = () => setPlaying(false);
+audioRef.current = a;
+await a.play();
+setPlaying(true);
+} catch { setPlaying(false); }
+};
+const copy = async () => {
+try { await navigator.clipboard.writeText(data.alertText); } catch { /* ignore */ }
+setCopied(true);
+setTimeout(() => setCopied(false), 2000);
+};
+const cell = (label: string, val: string, span = '') =>
+h('div', { className: rounded-xl bg-white/5 px-3 py-2 ${span} },
+h('label', { className: 'block text-[10px] uppercase tracking-[0.12em] text-dim' }, label),
+h('p', { className: 'mt-0.5 text-[13px] font-semibold' }, val)
+);
+return h('div', { className: 'flight-hud fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+12px)] z-30 mx-auto max-w-[460px] rounded-[22px] border border-white/15 bg-hud p-4 shadow-hud backdrop-blur-xl' },
+h('div', { className: 'flex items-start justify-between' },
+h('div', null,
+h('div', { className: 'flex items-center gap-2' },
+h('span', { className: 'text-[26px] font-extrabold tracking-[0.04em]' }, data.callsign),
+h('span', { className: 'rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-bold text-ink' }, data.routeLabel)
+),
+h('div', { className: 'text-[12px] text-dim' }, ${data.airline} · ${data.typeLabel})
+),
+h('div', { className: 'flex items-center gap-2' },
+h('span', { className: rounded-lg px-2.5 py-1 text-xs font-extrabold ${isUrgent ? 'bg-emergency text-white' : 'bg-warning text-black'} }, data.incidentNote ? 'INCIDENT' : SQK ${data.squawk}),
+h('button', { onClick: onClose, className: 'flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/10 text-xs text-dim' }, '✕')
+)
+),
+h('div', { className: 'mt-3 grid grid-cols-2 gap-2' },
+cell('Registration', data.registration),
+cell('Aircraft Age', data.aircraftAge),
+cell('Scheduled', data.scheduledTime),
+cell('Estimated Arrival', data.estimatedTime),
+cell('Altitude', ${data.alt} ft),
+cell('Ground Speed', ${data.groundSpeed} kt · ${data.airborne ? 'AIR' : 'GND'}),
+cell('Nearest Diversion & Distance', data.diversion, 'col-span-2'),
+cell('Vertical Rate', ${data.vs} fpm),
+h('div', { className: 'rounded-xl bg-white/5 px-3 py-2' },
+h('div', { className: 'flex items-center justify-between' },
+h('label', { className: 'text-[10px] uppercase tracking-[0.12em] text-dim' }, 'Live ATC'),
+h('div', { className: 'flex gap-1' },
+(['TWR', 'APP', 'GND'] as const).map((ch) =>
+h('button', {
+key: ch,
+onClick: () => setChannel(ch),
+className: rounded px-1.5 py-0.5 text-[9px] font-bold ${channel === ch ? 'bg-live text-black' : 'bg-white/10 text-dim'}
+}, ch)
+)
+)
+),
+streamUrl
+? h('button', { onClick: toggleAudio, className: 'mt-1 flex items-center gap-1.5 text-[12px] font-bold text-live' },
+h('span', null, playing ? '⏸ Pause' : '▶ Listen'),
+h('span', { className: 'truncate text-[11px] text-dim' }, ${data.atcLabel.split(' ').at(0) || ''} ${channel})
+)
+: h('p', { className: 'mt-1 text-[12px] font-semibold text-dim' }, data.atcLabel)
+)
+),
+h('div', { className: 'mt-3 flex gap-2' },
+(['Replay', '3D', 'Follow', 'Isolate'] as const).map((label) =>
+h('button', {
+key: label,
+onClick: { Replay: onReplay, '3D': onToggle3d, Follow: onToggleFollow, Isolate: onToggleIsolate }[label],
+className: 'flex-1 rounded-full border border-white/15 bg-white/10 py-2 text-[11px] font-semibold text-ink'
+}, label)
+)
+),
+canDispatch && h('div', { className: 'mt-3' },
+h('button', { onClick: onDispatch, className: 'w-full rounded-xl border border-warning/40 bg-warning/15 py-2 text-xs font-bold text-warning' }, '🚒 Dispatch ARFF Firetrucks'),
+arffStatus && h('p', { className: 'mt-1.5 text-center text-[11px] text-dim' }, arffStatus)
+),
+h('button', { onClick: copy, className: 'mt-3 w-full rounded-xl bg-linear-to-br from-share to-emergency py-2.5 text-[13px] font-bold text-white' },

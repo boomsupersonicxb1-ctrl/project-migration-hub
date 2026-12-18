@@ -16,3 +16,4 @@ return self.clients.openWindow ? self.clients.openWindow(url) : undefined;
 })
 );
 });
+
