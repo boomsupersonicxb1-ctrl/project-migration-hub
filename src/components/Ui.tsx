@@ -52,60 +52,6 @@ return h('div', { className: 'fixed right-3 top-1/2 z-20 flex -translate-y-1/2 f
 h('button', { 'aria-label': 'Zoom in', onClick: () => onZoom(0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '+'),
 h('button', { 'aria-label': 'Zoom out', onClick: () => onZoom(-0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '−')
 );
-import React, { useEffect, useRef, useState } from 'react';
-const h = React.createElement;
-export function TopBar({ loading, count, alertsEnabled, onToggleAlerts }: {
-loading: boolean; live?: boolean; count: number; alertsEnabled: boolean; onToggleAlerts: () => void;
-}) {
-const btnStyle = alertsEnabled
-? 'rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg border-emergency bg-emergency/25 text-white'
-: 'rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg border-white/15 bg-white/10 text-dim';
-return h('div', { className: 'pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between bg-linear-to-b from-night/85 to-transparent px-4 pb-2 pt-[calc(env(safe-area-inset-top,0px)+12px)]' },
-h('div', null,
-h('div', { className: 'text-[17px] font-extrabold tracking-[0.12em]' }, 'SQUAWK', h('span', { className: 'text-emergency' }, '3D')),
-h('div', { className: 'text-[10px] font-medium tracking-[0.2em] text-dim' }, 'BY RUNWAY REPORT')
-),
-h('div', { className: 'pointer-events-auto flex items-center gap-2' },
-h('button', { onClick: onToggleAlerts, className: btnStyle }, alertsEnabled ? '🔔 Alerts ON' : '🔕 Alerts'),
-h('div', { className: 'flex items-center gap-2 rounded-full border border-white/15 bg-glass px-2.5 py-1 text-[11px] backdrop-blur-lg' },
-h('span', { className: 'inline-block h-[7px] w-[7px] rounded-full bg-live animate-pulse' }),
-h('span', null, loading ? 'Scanning…' : 'Live · ' + count)
-)
-)
-);
-}
-export function ChipBar({ flights, selected, onSelect, loading }: {
-flights: Array<{ id: string; callsign: string; typeName: string; squawk: number; incidentNote?: string }>;
-selected: string | null; onSelect: (id: string | null) => void; loading: boolean; onAddCallsign?: (cs: string) => void;
-}) {
-if (!loading && flights.length === 0) {
-return h('div', { className: 'pointer-events-none fixed inset-x-4 top-[calc(env(safe-area-inset-top,0px)+64px)] z-20 flex justify-center' },
-h('div', { className: 'rounded-full border border-white/15 bg-glass px-3.5 py-1 text-[11px] text-dim backdrop-blur-lg' },
-'100% Live ADS-B · 0 active 7700 / 7600 / 7500 emergencies right now'
-)
-);
-}
-return h('div', { className: 'fixed inset-x-0 top-[calc(env(safe-area-inset-top,0px)+64px)] z-20 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]' },
-flights.map((f) => {
-const chipCls = selected === f.id
-? 'flex-none rounded-xl border px-3 py-[7px] text-xs font-semibold backdrop-blur-lg border-white/60 bg-white/15'
-: 'flex-none rounded-xl border px-3 py-[7px] text-xs font-semibold backdrop-blur-lg border-white/15 bg-glass';
-const badgeCls = f.incidentNote || f.squawk === 7700 || f.squawk === 7500
-? 'ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-emergency text-white'
-: 'ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-warning text-black';
-return h('button', { key: f.id, onClick: () => onSelect(selected === f.id ? null : f.id), className: chipCls },
-f.callsign,
-h('em', { className: 'ml-1.5 font-medium not-italic text-dim' }, f.typeName),
-h('span', { className: badgeCls }, f.incidentNote ? 'INCIDENT' : f.squawk)
-);
-})
-);
-}
-export function ZoomControls({ onZoom }: { onZoom: (d: number) => void }) {
-return h('div', { className: 'fixed right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2' },
-h('button', { 'aria-label': 'Zoom in', onClick: () => onZoom(0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '+'),
-h('button', { 'aria-label': 'Zoom out', onClick: () => onZoom(-0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '−')
-);
 }
 export function HudCard(props: {
     data: {
@@ -246,7 +192,7 @@ export function HudCard(props: {
     arffStatus && h('p', { className: 'mt-1.5 text-center text-[11px] text-dim' }, arffStatus)
     ),
     h('button', { onClick: copy, className: 'mt-3 w-full rounded-xl bg-linear-to-br from-share to-emergency py-2.5 text-[13px] font-bold text-white' },
-    copied ? '✓ Copied to clipboard' : 'Copy X Breaking Alert',
-    ),
+    copied ? '✓ Copied to clipboard' : 'Copy X Breaking Alert'
+    )
     );
     }
