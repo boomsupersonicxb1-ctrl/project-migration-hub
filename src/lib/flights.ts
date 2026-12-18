@@ -42,47 +42,65 @@ baro_rate?: number;
 geom_rate?: number;
 gs?: number;
 }
-export async function fetchSquawk(sq: number): Promise<Array> {
+async function fetchFromHost(url: string): Promise<Array> {
 const ac = new AbortController();
-const to = setTimeout(() => ac.abort(), 6000);
+const to = setTimeout(() => ac.abort(), 5000);
 try {
-const r = await fetch('https://api.adsb.lol/v2/sqk/' + sq, { signal: ac.signal });
-if (!r.ok) throw new Error('HTTP ' + r.status);
+const r = await fetch(url, { signal: ac.signal });
+if (!r.ok) return new Array();
 const json = await r.json();
-return Array.isArray(json.ac) ? json.ac : new Array();
+const list = Array.isArray(json.ac) ? json.ac : Array.isArray(json.aircraft) ? json.aircraft : [];
+return list as Array;
+} catch {
+return new Array();
 } finally {
 clearTimeout(to);
 }
 }
+export async function fetchSquawk(sq: number): Promise<Array> {
+const [lol, live, fi] = await Promise.all([
+fetchFromHost('https://api.adsb.lol/v2/sqk/' + sq),
+fetchFromHost('https://api.airplanes.live/v2/sqk/' + sq),
+fetchFromHost('https://opendata.adsb.fi/api/v2/sqk/' + sq),
+]);
+const merged = new Map<string, RawAircraft>();
+for (const a of [...lol, ...live, ...fi]) {
+if (a && a.hex && a.lat != null && a.lon != null) {
+const prev = merged.get(a.hex);
+merged.set(a.hex, prev ? { ...prev, ...a, year: a.year || prev.year, r: a.r || prev.r } : a);
+}
+}
+return Array.from(merged.values());
+}
 async function fetchRouteset(
-planes: Array<{ callsign: string; lat: number; lon: number }>,
-): Promise<Record<string, { origin: string; dest: string }>> {
-const out: Record<string, { origin: string; dest: string }> = {};
-if (!planes.length) return out;
-try {
-const res = await fetch('https://api.adsb.lol/api/0/routeset', {
-method: 'POST',
-headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ planes }),
-});
-if (!res.ok) return out;
-const data = await res.json();
-if (Array.isArray(data)) {
-for (const item of data) {
-if (item?.callsign && Array.isArray(item._airports) && item._airports.length >= 2) {
-const first = item._airports.at(0);
-const last = item._airports.at(-1);
-out[item.callsign.trim()] = {
-origin: first?.icao || first?.iata || '',
-dest: last?.icao || last?.iata || '',
-};
-}
-}
-}
-} catch { /* optional */ }
-return out;
-}
-function nearestAirport(lat: number, lon: number): string {
+    planes: Array<{ callsign: string; lat: number; lon: number }>,
+    ): Promise<Record<string, { origin: string; dest: string }>> {
+    const out: Record<string, { origin: string; dest: string }> = {};
+    if (!planes.length) return out;
+    try {
+    const res = await fetch('https://api.adsb.lol/api/0/routeset', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ planes }),
+    });
+    if (!res.ok) return out;
+    const data = await res.json();
+    if (Array.isArray(data)) {
+    for (const item of data) {
+    if (item?.callsign && Array.isArray(item._airports) && item._airports.length >= 2) {
+    const first = item._airports.at(0);
+    const last = item._airports.at(-1);
+    out[item.callsign.trim()] = {
+    origin: first?.icao || first?.iata || '',
+    dest: last?.icao || last?.iata || '',
+    };
+    }
+    }
+    }
+    } catch { /* optional */ }
+    return out;
+    }
+    function nearestAirport(lat: number, lon: number): string {
     let best = '';
     let bestDist = 9;
     for (const k in AIRPORTS) {
