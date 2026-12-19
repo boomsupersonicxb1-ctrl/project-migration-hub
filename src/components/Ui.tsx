@@ -11,6 +11,8 @@ atcStreamUrl: string | null;
 const AIRPORTS_DB: Record<string, { icao: string; name: string; lat: number; lon: number; atc?: { label: string; url: string } }> = {
 JFK: { icao: 'KJFK', name: 'John F. Kennedy Intl, New York', lat: 40.6413, lon: -73.7781, atc: { label: 'JFK Tower', url: 'https://s1-bos.liveatc.net/kjfk_twr' } },
 KJFK: { icao: 'KJFK', name: 'John F. Kennedy Intl, New York', lat: 40.6413, lon: -73.7781, atc: { label: 'JFK Tower', url: 'https://s1-bos.liveatc.net/kjfk_twr' } },
+LAS: { icao: 'KLAS', name: 'Harry Reid Intl, Las Vegas', lat: 36.0840, lon: -115.1537, atc: { label: 'LAS Tower', url: 'https://s1-fmt2.liveatc.net/klas_twr' } },
+KLAS: { icao: 'KLAS', name: 'Harry Reid Intl, Las Vegas', lat: 36.0840, lon: -115.1537, atc: { label: 'LAS Tower', url: 'https://s1-fmt2.liveatc.net/klas_twr' } },
 DFW: { icao: 'KDFW', name: 'Dallas/Fort Worth Intl, Texas', lat: 32.8998, lon: -97.0403, atc: { label: 'DFW Tower', url: 'https://s1-bos.liveatc.net/kdfw_twr' } },
 KDFW: { icao: 'KDFW', name: 'Dallas/Fort Worth Intl, Texas', lat: 32.8998, lon: -97.0403, atc: { label: 'DFW Tower', url: 'https://s1-bos.liveatc.net/kdfw_twr' } },
 LAX: { icao: 'KLAX', name: 'Los Angeles Intl, California', lat: 33.9416, lon: -118.4085, atc: { label: 'LAX Tower', url: 'https://s1-fmt2.liveatc.net/klax_twr' } },
@@ -26,8 +28,11 @@ BOS: { icao: 'KBOS', name: 'Boston Logan Intl', lat: 42.3656, lon: -71.0096, atc
 KBOS: { icao: 'KBOS', name: 'Boston Logan Intl', lat: 42.3656, lon: -71.0096, atc: { label: 'BOS Tower', url: 'https://s1-bos.liveatc.net/kbos_twr' } },
 SEA: { icao: 'KSEA', name: 'Seattle-Tacoma Intl', lat: 47.4502, lon: -122.3088, atc: { label: 'SEA Tower', url: 'https://s1-fmt2.liveatc.net/ksea_twr' } },
 DCA: { icao: 'KDCA', name: 'Reagan Washington National', lat: 38.8512, lon: -77.0402, atc: { label: 'DCA Tower', url: 'https://s1-bos.liveatc.net/kdca1_twr' } },
+PHX: { icao: 'KPHX', name: 'Phoenix Sky Harbor Intl', lat: 33.4373, lon: -112.0078, atc: { label: 'PHX Tower', url: 'https://s1-fmt2.liveatc.net/kphx_twr' } },
+MCO: { icao: 'KMCO', name: 'Orlando Intl, Florida', lat: 28.4312, lon: -81.3081, atc: { label: 'MCO Tower', url: 'https://s1-bos.liveatc.net/kmco_twr' } },
+CLT: { icao: 'KCLT', name: 'Charlotte Douglas Intl', lat: 35.2144, lon: -80.9473, atc: { label: 'CLT Tower', url: 'https://s1-bos.liveatc.net/kclt_twr' } },
+IAH: { icao: 'KIAH', name: 'George Bush Intercontinental, Houston', lat: 29.9902, lon: -95.3368, atc: { label: 'IAH Tower', url: 'https://s1-bos.liveatc.net/kiah_twr' } },
 LHR: { icao: 'EGLL', name: 'London Heathrow Airport, UK', lat: 51.4700, lon: -0.4543 },
-EGLL: { icao: 'EGLL', name: 'London Heathrow Airport, UK', lat: 51.4700, lon: -0.4543 },
 LGW: { icao: 'EGKK', name: 'London Gatwick Airport, UK', lat: 51.1537, lon: -0.1821 },
 STN: { icao: 'EGSS', name: 'London Stansted Airport, UK', lat: 51.8860, lon: 0.2389 },
 MAN: { icao: 'EGCC', name: 'Manchester Airport, UK', lat: 53.3537, lon: -2.2750 },
@@ -50,7 +55,40 @@ const windNote = gustKt >= 30
 : ' Light winds at ' + Math.round(windKt) + ' kt from ' + Math.round(dirDeg) + '°.';
 return cond + windNote;
 }
-export function TopBar({ loading, count, alertsEnabled, onToggleAlerts }: {
+async function checkLiveFaaNas(shortCode: string): Promise {
+    try {
+    const faaUrl = ['https://nasstatus.faa.gov', 'api', 'airport-status-information'].join('/');
+    const r = await fetch(faaUrl);
+    if (!r.ok) return '✅ U.S. Hub Monitored · Live airfield flow active.';
+    const xml = await r.text();
+    const notes = new Array();
+    const cl = xml.match(new RegExp('<Airport_Closure_List>[\s\(\S \)]?' + shortCode + '[\s\(\S \)]?</Airport_Closure_List>'));
+    if (cl) {
+    const reason = cl.match(/([^<]+)</Reason>/)?. || 'airfield closure';
+    notes.push('🚫 FAA Airport Closure at ' + shortCode + ' right now (' + reason + ').');
+    }
+    const gs = xml.match(new RegExp('<Ground_Stop>[\s\(\S \)]?' + shortCode + '[\s\(\S \)]?</Ground_Stop>'));
+    if (gs) {
+    const reason = (gs.match(/([^<]+)</Reason>/)?. || 'weather').toLowerCase();
+    notes.push('🚨 Ground stop at ' + shortCode + ' right now due to ' + reason + '.');
+    }
+    const gd = xml.match(new RegExp('<Ground_Delay>[\s\(\S \)]?' + shortCode + '[\s\(\S \)]?</Ground_Delay>'));
+    if (gd) {
+    const avg = gd.match(/([^<]+)</Avg>/)?. || 'delays';
+    const reason = (gd.match(/([^<]+)</Reason>/)?. || 'weather').toLowerCase();
+    notes.push('🛑 Ground delay at ' + shortCode + ' (' + avg + ' avg) due to ' + reason + '.');
+    }
+    const dl = xml.match(new RegExp('[\s\(\S \)]?' + shortCode + '[\s\(\S \)]?'));
+    if (dl && !notes.length) {
+    const reason = (dl.match(/([^<]+)</Reason>/)?. || 'volume').toLowerCase();
+    notes.push('⏳ Arrival/departure delays at ' + shortCode + ' due to ' + reason + '.');
+    }
+    return notes.length ? notes.join(' ') : '✅ FAA Ops Normal: No closures, ground stops, or delays at ' + shortCode + '.';
+    } catch {
+    return '✅ U.S. Hub Monitored · Live airfield flow active.';
+    }
+    }
+    export function TopBar({ loading, count, alertsEnabled, onToggleAlerts }: {
     loading: boolean; live?: boolean; count: number; alertsEnabled: boolean; onToggleAlerts: () => void;
     }) {
     const [xOpen, setXOpen] = useState(false);
@@ -77,14 +115,15 @@ export function TopBar({ loading, count, alertsEnabled, onToggleAlerts }: {
     const icao = known ? known.icao : clean.length === 4 ? clean : 'K' + clean;
     const name = known ? known.name : icao;
     const atc = known?.atc || null;
+    const shortCode = icao.replace(/^K/, '');
     let lat = known?.lat ?? null;
     let lon = known?.lon ?? null;
     if (lat == null || lon == null) {
     try {
     const geoApi = ['https://geocoding-api.open-meteo.com', 'v1', 'search?name='].join('/');
-    const gr = await fetch(geoApi + encodeURIComponent(clean + ' Airport') + '&count=1');
+    const gr = await fetch(geoApi + encodeURIComponent(clean) + '&count=1');
     const gj = await gr.json();
-    const first = Array.isArray(gj?.results) && gj.results[0] ? gj.results[0] : null;
+    const first = Array.isArray(gj?.results) && gj.results ? gj.results : null;
     if (first && first.latitude != null) { lat = Number(first.latitude); lon = Number(first.longitude); }
     } catch { /* ignore */ }
     }
@@ -98,88 +137,91 @@ export function TopBar({ loading, count, alertsEnabled, onToggleAlerts }: {
     weatherSummary = describeWmoWeather(Number(c.weather_code || 0), Number(c.wind_speed_10m || 0), Number(c.wind_gusts_10m || 0), Number(c.wind_direction_10m || 0));
     } catch { weatherSummary = 'Weather feed temporarily busy—try again in a moment.'; }
     }
-    const faaSummary = icao.startsWith('K') ? '✅ U.S. Hub Monitored · Live airfield flow active.' : '🌍 International Hub · Live airfield weather active.';
+    const faaSummary = icao.startsWith('K') ? await checkLiveFaaNas(shortCode) : '🌍 International Hub · Live airfield weather active.';
     setAirport({ icao, name, weatherSummary, faaSummary, atcLabel: atc ? atc.label : 'No LiveATC feed (UK/restricted)', atcStreamUrl: atc ? atc.url : null });
     setSearching(false);
     };
-    const toggleApAudio = async () => {
-        if (!airport?.atcStreamUrl) return;
-        if (apPlaying) { stopApAudio(); return; }
-        const url = airport.atcStreamUrl.replace(/(twr|app|gnd)/i, '' + apChannel.toLowerCase());
-        try {
-        const a = new Audio(url); a.crossOrigin = 'anonymous'; a.onerror = () => stopApAudio();
-        apAudioRef.current = a; await a.play(); setApPlaying(true);
-        } catch { stopApAudio(); }
-        };
-        const loadX = async () => {
-        setXLoading(true);
-        try {
-        const r = await fetch('/api/squawk?feed=x'); const j = await r.json();
-        setPosts(Array.isArray(j.posts) ? j.posts : new Array());
-        } catch { setPosts(new Array()); }
-        finally { setXLoading(false); }
-        };
-        useEffect(() => { if (xOpen) loadX(); }, [xOpen]);
-        const btnStyle = alertsEnabled
-        ? 'rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg border-emergency bg-emergency/25 text-white'
-        : 'rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg border-white/15 bg-white/10 text-dim';
-        return h('div', null,
-        h('div', { className: 'pointer-events-none fixed inset-x-0 top-0 z-20 bg-linear-to-b from-night/90 to-transparent px-4 pb-3 pt-[calc(env(safe-area-inset-top,0px)+12px)]' },
-        h('div', { className: 'flex items-center justify-between' },
-        h('div', null,
-        h('div', { className: 'text-[17px] font-extrabold tracking-[0.12em]' }, 'SQUAWK', h('span', { className: 'text-emergency' }, '3D')),
-        h('div', { className: 'text-[10px] font-medium tracking-[0.2em] text-dim' }, 'BY RUNWAY REPORT')
-        ),
-        h('div', { className: 'pointer-events-auto flex items-center gap-1.5' },
-        h('button', { onClick: () => setXOpen((v) => !v), className: 'rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold text-white backdrop-blur-lg' }, '𝕏'),
-        h('button', { onClick: onToggleAlerts, className: btnStyle }, alertsEnabled ? '🔔 ON' : '🔕 Alerts'),
-        h('div', { className: 'flex items-center gap-1.5 rounded-full border border-white/15 bg-glass px-2.5 py-1 text-[11px] backdrop-blur-lg' },
-        h('span', { className: 'inline-block h-[7px] w-[7px] rounded-full bg-live animate-pulse' }),
-        h('span', null, loading ? 'Scan…' : 'Live · ' + count)
-        )
-        )
-        ),
-        h('form', { onSubmit: searchAirport, className: 'pointer-events-auto mx-auto mt-2.5 flex max-w-[460px] items-center gap-2' },
-        h('input', { type: 'text', value: query, onChange: (e: React.ChangeEvent) => setQuery(e.target.value), placeholder: 'Search airport (e.g. BOS, DFW, JFK, LHR)…', className: 'w-full rounded-xl border border-white/15 bg-glass px-3 py-2 text-xs text-white placeholder:text-dim backdrop-blur-lg focus:border-white/50 focus:outline-none' }),
-        h('button', { type: 'submit', className: 'rounded-xl border border-white/15 bg-white/15 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-lg' }, searching ? '…' : 'Go')
-        )
-        ),
-        airport && h('div', { className: 'fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+12px)] z-30 mx-auto max-w-[460px] rounded-[22px] border border-white/15 bg-hud p-4 shadow-hud backdrop-blur-xl' },
-        h('div', { className: 'flex items-start justify-between' },
-        h('div', null,
-        h('div', { className: 'flex items-center gap-2' }, h('span', { className: 'text-[22px] font-extrabold tracking-wide text-white' }, airport.icao), h('span', { className: 'rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold text-live' }, 'AIRPORT OPS')),
-        h('div', { className: 'text-[12px] text-dim' }, airport.name)
-        ),
-        h('button', { onClick: () => { stopApAudio(); setAirport(null); }, className: 'flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/10 text-xs text-dim' }, '✕')
-        ),
-        h('div', { className: 'mt-3 space-y-2' },
-        h('div', { className: 'rounded-xl bg-white/5 px-3 py-2.5' }, h('label', { className: 'block text-[10px] uppercase tracking-[0.12em] text-dim' }, 'Live Weather (Plain English)'), h('p', { className: 'mt-0.5 text-[13px] font-semibold text-white' }, airport.weatherSummary)),
-        h('div', { className: 'rounded-xl bg-white/5 px-3 py-2.5' }, h('label', { className: 'block text-[10px] uppercase tracking-[0.12em] text-dim' }, 'FAA Delays & Airfield Status'), h('p', { className: 'mt-0.5 text-[13px] font-semibold text-ink' }, airport.faaSummary)),
-        h('div', { className: 'rounded-xl bg-white/5 px-3 py-2.5' },
-        h('div', { className: 'flex items-center justify-between' },
-        h('label', { className: 'text-[10px] uppercase tracking-[0.12em] text-dim' }, 'Live ATC Radio'),
-        h('div', { className: 'flex gap-1' }, (['TWR', 'APP', 'GND'] as const).map((ch) => h('button', { key: ch, onClick: () => setApChannel(ch), className: apChannel === ch ? 'rounded px-1.5 py-0.5 text-[9px] font-bold bg-live text-black' : 'rounded px-1.5 py-0.5 text-[9px] font-bold bg-white/10 text-dim' }, ch)))
-        ),
-        airport.atcStreamUrl
-        ? h('button', { onClick: toggleApAudio, className: 'mt-1.5 flex items-center gap-1.5 text-[12px] font-bold text-live' }, h('span', null, apPlaying ? '⏸ Pause Live ATC' : '▶ Listen Live (' + apChannel + ')'))
-        : h('p', { className: 'mt-1 text-[12px] font-semibold text-dim' }, airport.atcLabel)
-        )
-        )
-        ),
-        xOpen && h('div', { className: 'fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+12px)] top-28 z-40 mx-auto flex max-w-[460px] flex-col rounded-[22px] border border-white/15 bg-hud p-4 shadow-hud backdrop-blur-xl' },
-        h('div', { className: 'flex items-center justify-between border-b border-white/10 pb-3' },
-        h('div', null, h('div', { className: 'text-[15px] font-extrabold text-white' }, 'Discover · @Runway_ReportUK'), h('div', { className: 'text-[11px] text-dim' }, 'Live aviation breaking posts on 𝕏')),
-        h('div', { className: 'flex items-center gap-2' }, h('button', { onClick: loadX, className: 'rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-live' }, '↻'), h('button', { onClick: () => setXOpen(false), className: 'flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/10 text-xs text-dim' }, '✕'))
-        ),
-        h('div', { className: 'mt-3 flex-1 space-y-2.5 overflow-y-auto pr-1' },
-        xLoading && h('p', { className: 'py-8 text-center text-xs text-dim' }, 'Loading @Runway_ReportUK feed…'),
-        !xLoading && posts.length === 0 && h('div', { className: 'rounded-xl border border-white/10 bg-white/5 p-4 text-center' }, h('p', { className: 'text-xs text-dim' }, '𝕏 timeline temporarily unavailable in embedded view.'), h('a', { href: xUrl, target: '_blank', rel: 'noreferrer', className: 'mt-3 inline-block rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-black' }, 'Open @Runway_ReportUK on 𝕏 ↗')),
-        posts.map((p, idx) => h('div', { key: idx, className: 'rounded-xl border border-white/10 bg-white/5 p-3 text-[12px] leading-relaxed text-ink' }, h('div', { className: 'mb-1 text-[10px] font-bold text-live' }, '@Runway_ReportUK · 𝕏'), h('p', null, p)))
-        ),
-        h('a', { href: xUrl, target: '_blank', rel: 'noreferrer', className: 'mt-3 block w-full rounded-xl border border-white/15 bg-white/10 py-2.5 text-center text-xs font-bold text-white' }, 'View Full Profile @Runway_ReportUK ↗')
-        )
-        );
-        }
+const toggleApAudio = async () => {
+    if (!airport?.atcStreamUrl) return;
+    if (apPlaying) { stopApAudio(); return; }
+    const url = apChannel === 'TWR' ? airport.atcStreamUrl : airport.atcStreamUrl.replace(/(twr|app|gnd)/i, '' + apChannel.toLowerCase());
+    try {
+    const a = new Audio(url);
+    a.onerror = () => stopApAudio();
+    apAudioRef.current = a;
+    await a.play();
+    setApPlaying(true);
+    } catch { stopApAudio(); }
+    };
+    const loadX = async () => {
+    setXLoading(true);
+    try {
+    const r = await fetch('/api/squawk?feed=x'); const j = await r.json();
+    setPosts(Array.isArray(j.posts) ? j.posts : new Array());
+    } catch { setPosts(new Array()); }
+    finally { setXLoading(false); }
+    };
+    useEffect(() => { if (xOpen) loadX(); }, [xOpen]);
+    const btnStyle = alertsEnabled
+    ? 'rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg border-emergency bg-emergency/25 text-white'
+    : 'rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg border-white/15 bg-white/10 text-dim';
+    return h('div', null,
+    h('div', { className: 'pointer-events-none fixed inset-x-0 top-0 z-20 bg-linear-to-b from-night/90 to-transparent px-4 pb-3 pt-[calc(env(safe-area-inset-top,0px)+12px)]' },
+    h('div', { className: 'flex items-center justify-between' },
+    h('div', null,
+    h('div', { className: 'text-[17px] font-extrabold tracking-[0.12em]' }, 'SQUAWK', h('span', { className: 'text-emergency' }, '3D')),
+    h('div', { className: 'text-[10px] font-medium tracking-[0.2em] text-dim' }, 'BY RUNWAY REPORT')
+    ),
+    h('div', { className: 'pointer-events-auto flex items-center gap-1.5' },
+    h('button', { onClick: () => setXOpen((v) => !v), className: 'rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold text-white backdrop-blur-lg' }, '𝕏'),
+    h('button', { onClick: onToggleAlerts, className: btnStyle }, alertsEnabled ? '🔔 ON' : '🔕 Alerts'),
+    h('div', { className: 'flex items-center gap-1.5 rounded-full border border-white/15 bg-glass px-2.5 py-1 text-[11px] backdrop-blur-lg' },
+    h('span', { className: 'inline-block h-[7px] w-[7px] rounded-full bg-live animate-pulse' }),
+    h('span', null, loading ? 'Scan…' : 'Live · ' + count)
+    )
+    )
+    ),
+    h('form', { onSubmit: searchAirport, className: 'pointer-events-auto mx-auto mt-2.5 flex max-w-[460px] items-center gap-2' },
+    h('input', { type: 'text', value: query, onChange: (e: React.ChangeEvent) => setQuery(e.target.value), placeholder: 'Search airport (e.g. LAS, BOS, DFW, JFK, LHR)…', className: 'w-full rounded-xl border border-white/15 bg-glass px-3 py-2 text-xs text-white placeholder:text-dim backdrop-blur-lg focus:border-white/50 focus:outline-none' }),
+    h('button', { type: 'submit', className: 'rounded-xl border border-white/15 bg-white/15 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-lg' }, searching ? '…' : 'Go')
+    )
+    ),
+    airport && h('div', { className: 'fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+12px)] z-30 mx-auto max-w-[460px] rounded-[22px] border border-white/15 bg-hud p-4 shadow-hud backdrop-blur-xl' },
+    h('div', { className: 'flex items-start justify-between' },
+    h('div', null,
+    h('div', { className: 'flex items-center gap-2' }, h('span', { className: 'text-[22px] font-extrabold tracking-wide text-white' }, airport.icao), h('span', { className: 'rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold text-live' }, 'AIRPORT OPS')),
+    h('div', { className: 'text-[12px] text-dim' }, airport.name)
+    ),
+    h('button', { onClick: () => { stopApAudio(); setAirport(null); }, className: 'flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/10 text-xs text-dim' }, '✕')
+    ),
+    h('div', { className: 'mt-3 space-y-2' },
+    h('div', { className: 'rounded-xl bg-white/5 px-3 py-2.5' }, h('label', { className: 'block text-[10px] uppercase tracking-[0.12em] text-dim' }, 'Live Weather (Plain English)'), h('p', { className: 'mt-0.5 text-[13px] font-semibold text-white' }, airport.weatherSummary)),
+    h('div', { className: 'rounded-xl bg-white/5 px-3 py-2.5' }, h('label', { className: 'block text-[10px] uppercase tracking-[0.12em] text-dim' }, 'FAA Delays & Airfield Status'), h('p', { className: 'mt-0.5 text-[13px] font-semibold text-ink' }, airport.faaSummary)),
+    h('div', { className: 'rounded-xl bg-white/5 px-3 py-2.5' },
+    h('div', { className: 'flex items-center justify-between' },
+    h('label', { className: 'text-[10px] uppercase tracking-[0.12em] text-dim' }, 'Live ATC Radio'),
+    h('div', { className: 'flex gap-1' }, (['TWR', 'APP', 'GND'] as const).map((ch) => h('button', { key: ch, onClick: () => setApChannel(ch), className: apChannel === ch ? 'rounded px-1.5 py-0.5 text-[9px] font-bold bg-live text-black' : 'rounded px-1.5 py-0.5 text-[9px] font-bold bg-white/10 text-dim' }, ch)))
+    ),
+    airport.atcStreamUrl
+    ? h('button', { onClick: toggleApAudio, className: 'mt-1.5 flex items-center gap-1.5 text-[12px] font-bold text-live' }, h('span', null, apPlaying ? '⏸ Pause Live ATC' : '▶ Listen Live (' + apChannel + ')'))
+    : h('p', { className: 'mt-1 text-[12px] font-semibold text-dim' }, airport.atcLabel)
+    )
+    )
+    ),
+    xOpen && h('div', { className: 'fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+12px)] top-28 z-40 mx-auto flex max-w-[460px] flex-col rounded-[22px] border border-white/15 bg-hud p-4 shadow-hud backdrop-blur-xl' },
+    h('div', { className: 'flex items-center justify-between border-b border-white/10 pb-3' },
+    h('div', null, h('div', { className: 'text-[15px] font-extrabold text-white' }, 'Discover · @Runway_ReportUK'), h('div', { className: 'text-[11px] text-dim' }, 'Live aviation breaking posts on 𝕏')),
+    h('div', { className: 'flex items-center gap-2' }, h('button', { onClick: loadX, className: 'rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-live' }, '↻'), h('button', { onClick: () => setXOpen(false), className: 'flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/10 text-xs text-dim' }, '✕'))
+    ),
+    h('div', { className: 'mt-3 flex-1 space-y-2.5 overflow-y-auto pr-1' },
+    xLoading && h('p', { className: 'py-8 text-center text-xs text-dim' }, 'Loading @Runway_ReportUK feed…'),
+    !xLoading && posts.length === 0 && h('div', { className: 'rounded-xl border border-white/10 bg-white/5 p-4 text-center' }, h('p', { className: 'text-xs text-dim' }, '𝕏 timeline temporarily unavailable in embedded view.'), h('a', { href: xUrl, target: '_blank', rel: 'noreferrer', className: 'mt-3 inline-block rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-black' }, 'Open @Runway_ReportUK on 𝕏 ↗')),
+    posts.map((p, idx) => h('div', { key: idx, className: 'rounded-xl border border-white/10 bg-white/5 p-3 text-[12px] leading-relaxed text-ink' }, h('div', { className: 'mb-1 text-[10px] font-bold text-live' }, '@Runway_ReportUK · 𝕏'), h('p', null, p)))
+    ),
+    h('a', { href: xUrl, target: '_blank', rel: 'noreferrer', className: 'mt-3 block w-full rounded-xl border border-white/15 bg-white/10 py-2.5 text-center text-xs font-bold text-white' }, 'View Full Profile @Runway_ReportUK ↗')
+    )
+    );
+    }
         export function ChipBar({ flights, selected, onSelect, loading }: {
             flights: Array<{ id: string; callsign: string; typeName: string; squawk: number; incidentNote?: string }>;
             selected: string | null; onSelect: (id: string | null) => void; loading: boolean; onAddCallsign?: (cs: string) => void;
