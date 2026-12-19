@@ -4,16 +4,16 @@ export function TopBar({ loading, count, alertsEnabled, onToggleAlerts }: {
 loading: boolean; live?: boolean; count: number; alertsEnabled: boolean; onToggleAlerts: () => void;
 }) {
 const [xOpen, setXOpen] = useState(false);
-const [posts, setPosts] = useState<Array>([]);
+const [posts, setPosts] = useState<Array>(() => new Array());
 const [xLoading, setXLoading] = useState(false);
 const loadX = async () => {
 setXLoading(true);
 try {
 const r = await fetch('/api/squawk?feed=x');
 const j = await r.json();
-setPosts(Array.isArray(j.posts) ? j.posts : []);
+setPosts(Array.isArray(j.posts) ? j.posts : new Array());
 } catch {
-setPosts([]);
+setPosts(new Array());
 } finally {
 setXLoading(false);
 }
@@ -99,6 +99,7 @@ return h('div', { className: 'fixed right-3 top-1/2 z-20 flex -translate-y-1/2 f
 h('button', { 'aria-label': 'Zoom in', onClick: () => onZoom(0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '+'),
 h('button', { 'aria-label': 'Zoom out', onClick: () => onZoom(-0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '−')
 );
+}
 export function HudCard(props: {
     data: {
     callsign: string; airline: string; routeLabel: string; typeLabel: string;
@@ -131,7 +132,9 @@ export function HudCard(props: {
     ? data.atcStreamUrl.replace(/(twr|app|gnd)/i, '' + channel.toLowerCase())
     : null;
     const startSpeechCaption = () => {
-    const w = window as unknown as { SpeechRecognition?: new () => { continuous: boolean; interimResults: boolean; lang: string; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; start: () => void; stop: () => void }; webkitSpeechRecognition?: new () => { continuous: boolean; interimResults: boolean; lang: string; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; start: () => void; stop: () => void } };
+    type SpeechResultList = ArrayLike<{ item: (idx: number) => { transcript: string } }>;
+    type SpeechInstance = { continuous: boolean; interimResults: boolean; lang: string; onresult: (e: { results: SpeechResultList }) => void; start: () => void; stop: () => void };
+    const w = window as unknown as { SpeechRecognition?: new () => SpeechInstance; webkitSpeechRecognition?: new () => SpeechInstance };
     const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!SR) { setTranscript('Live captioning requires Chrome/Edge.'); return; }
     try {
@@ -142,7 +145,7 @@ export function HudCard(props: {
     rec.onresult = (e) => {
     let text = '';
     for (let i = Math.max(0, e.results.length - 3); i < e.results.length; i++) {
-    text += e.results[i].transcript + ' ';
+    text += e.results[i].item(0).transcript + ' ';
     }
     setTranscript(text.trim().toUpperCase());
     };
