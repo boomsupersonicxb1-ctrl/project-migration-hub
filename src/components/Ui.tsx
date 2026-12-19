@@ -3,20 +3,67 @@ const h = React.createElement;
 export function TopBar({ loading, count, alertsEnabled, onToggleAlerts }: {
 loading: boolean; live?: boolean; count: number; alertsEnabled: boolean; onToggleAlerts: () => void;
 }) {
+const [xOpen, setXOpen] = useState(false);
+const [posts, setPosts] = useState<Array>([]);
+const [xLoading, setXLoading] = useState(false);
+const loadX = async () => {
+setXLoading(true);
+try {
+const r = await fetch('/api/squawk?feed=x');
+const j = await r.json();
+setPosts(Array.isArray(j.posts) ? j.posts : []);
+} catch {
+setPosts([]);
+} finally {
+setXLoading(false);
+}
+};
+useEffect(() => {
+if (xOpen) loadX();
+}, [xOpen]);
 const btnStyle = alertsEnabled
 ? 'rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg border-emergency bg-emergency/25 text-white'
 : 'rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-lg border-white/15 bg-white/10 text-dim';
-return h('div', { className: 'pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between bg-linear-to-b from-night/85 to-transparent px-4 pb-2 pt-[calc(env(safe-area-inset-top,0px)+12px)]' },
+return h(React.Fragment, null,
+h('div', { className: 'pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between bg-linear-to-b from-night/85 to-transparent px-4 pb-2 pt-[calc(env(safe-area-inset-top,0px)+12px)]' },
 h('div', null,
 h('div', { className: 'text-[17px] font-extrabold tracking-[0.12em]' }, 'SQUAWK', h('span', { className: 'text-emergency' }, '3D')),
 h('div', { className: 'text-[10px] font-medium tracking-[0.2em] text-dim' }, 'BY RUNWAY REPORT')
 ),
-h('div', { className: 'pointer-events-auto flex items-center gap-2' },
-h('button', { onClick: onToggleAlerts, className: btnStyle }, alertsEnabled ? '🔔 Alerts ON' : '🔕 Alerts'),
-h('div', { className: 'flex items-center gap-2 rounded-full border border-white/15 bg-glass px-2.5 py-1 text-[11px] backdrop-blur-lg' },
+h('div', { className: 'pointer-events-auto flex items-center gap-1.5' },
+h('button', { onClick: () => setXOpen((v) => !v), className: 'rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold text-white backdrop-blur-lg' }, '𝕏'),
+h('button', { onClick: onToggleAlerts, className: btnStyle }, alertsEnabled ? '🔔 ON' : '🔕 Alerts'),
+h('div', { className: 'flex items-center gap-1.5 rounded-full border border-white/15 bg-glass px-2.5 py-1 text-[11px] backdrop-blur-lg' },
 h('span', { className: 'inline-block h-[7px] w-[7px] rounded-full bg-live animate-pulse' }),
-h('span', null, loading ? 'Scanning…' : 'Live · ' + count)
+h('span', null, loading ? 'Scan…' : 'Live · ' + count)
 )
+)
+),
+xOpen && h('div', { className: 'fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+12px)] top-20 z-40 mx-auto flex max-w-[460px] flex-col rounded-[22px] border border-white/15 bg-hud p-4 shadow-hud backdrop-blur-xl' },
+h('div', { className: 'flex items-center justify-between border-b border-white/10 pb-3' },
+h('div', null,
+h('div', { className: 'text-[15px] font-extrabold text-white' }, 'Discover · @Runway_ReportUK'),
+h('div', { className: 'text-[11px] text-dim' }, 'Live aviation breaking posts on 𝕏')
+),
+h('div', { className: 'flex items-center gap-2' },
+h('button', { onClick: loadX, className: 'rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-live' }, '↻'),
+h('button', { onClick: () => setXOpen(false), className: 'flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/10 text-xs text-dim' }, '✕')
+)
+),
+h('div', { className: 'mt-3 flex-1 space-y-2.5 overflow-y-auto pr-1' },
+xLoading && h('p', { className: 'py-8 text-center text-xs text-dim' }, 'Loading @Runway_ReportUK feed…'),
+!xLoading && posts.length === 0 && h('div', { className: 'rounded-xl border border-white/10 bg-white/5 p-4 text-center' },
+h('p', { className: 'text-xs text-dim' }, '𝕏 timeline temporarily unavailable in embedded view.'),
+h('a', { href: 'https://x.com/Runway_ReportUK', target: '_blank', rel: 'noreferrer', className: 'mt-3 inline-block rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-black' }, 'Open @Runway_ReportUK on 𝕏 ↗')
+),
+posts.map((p, idx) =>
+h('div', { key: idx, className: 'rounded-xl border border-white/10 bg-white/5 p-3 text-[12px] leading-relaxed text-ink' },
+h('div', { className: 'mb-1 text-[10px] font-bold text-live' }, '@Runway_ReportUK · 𝕏'),
+h('p', null, p)
+)
+)
+),
+h('a', { href: 'https://x.com/Runway_ReportUK', target: '_blank', rel: 'noreferrer', className: 'mt-3 block w-full rounded-xl border border-white/15 bg-white/10 py-2.5 text-center text-xs font-bold text-white' }, 'View Full Profile @Runway_ReportUK ↗')
 )
 );
 }
@@ -52,7 +99,6 @@ return h('div', { className: 'fixed right-3 top-1/2 z-20 flex -translate-y-1/2 f
 h('button', { 'aria-label': 'Zoom in', onClick: () => onZoom(0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '+'),
 h('button', { 'aria-label': 'Zoom out', onClick: () => onZoom(-0.5), className: 'h-[38px] w-[38px] rounded-xl border border-white/15 bg-glass text-xl text-ink backdrop-blur-lg' }, '−')
 );
-}
 export function HudCard(props: {
     data: {
     callsign: string; airline: string; routeLabel: string; typeLabel: string;
