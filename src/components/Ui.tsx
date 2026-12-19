@@ -35,9 +35,9 @@ else if (raw.includes('FG') || raw.includes('BR') || raw.includes('1/4SM') || ra
 else parts.push('☀️ Clear weather with no active storms or rain.');
 const wm = raw.match(/\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT\b/);
 if (wm) {
-const dir = wm;
-const spd = Number(wm || 0);
-const gust = Number(wm || 0);
+const dir = wm[1];
+const spd = Number(wm[2] || 0);
+const gust = Number(wm[3] || 0);
 if (gust >= 30) parts.push('⚠️ Strong gusts up to ' + gust + ' kt from ' + dir + '°.');
 else if (spd >= 20) parts.push('💨 Breezy winds at ' + spd + ' kt from ' + dir + '°.');
 else parts.push('Light winds at ' + spd + ' kt from ' + dir + '°.');
