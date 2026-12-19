@@ -13,7 +13,37 @@ const FEEDS = [
     { code: 'ORD', lat: 41.9742, lon: -87.9073 },
     { code: 'ATL', lat: 33.6407, lon: -84.4277 },
     ];
+    const LIVE_ATC: Record<string, { label: string; url: string }> = {
+    KJFK: { label: 'JFK Tower', url: 'https://s1-bos.liveatc.net/kjfk_twr' },
+    KLAX: { label: 'LAX Tower', url: 'https://s1-fmt2.liveatc.net/klax_twr' },
+    KORD: { label: 'ORD Tower', url: 'https://s1-bos.liveatc.net/kord_twr' },
+    KATL: { label: 'ATL Tower', url: 'https://s1-bos.liveatc.net/katl_twr' },
+    KDCA: { label: 'DCA Tower', url: 'https://s1-bos.liveatc.net/kdca1_twr' },
+    KSFO: { label: 'SFO Tower', url: 'https://s1-fmt2.liveatc.net/ksfo_twr' },
+    KEWR: { label: 'EWR Tower', url: 'https://s1-bos.liveatc.net/kewr_twr' },
+    KLGA: { label: 'LGA Tower', url: 'https://s1-bos.liveatc.net/klga_twr' },
+    KBOS: { label: 'BOS Tower', url: 'https://s1-bos.liveatc.net/kbos_twr' },
+    KMIA: { label: 'MIA Tower', url: 'https://s1-bos.liveatc.net/kmia_twr' },
+    KDEN: { label: 'DEN Tower', url: 'https://s1-fmt2.liveatc.net/kden_twr' },
+    KSEA: { label: 'SEA Tower', url: 'https://s1-fmt2.liveatc.net/ksea_twr' },
+    KDFW: { label: 'DFW Tower', url: 'https://s1-bos.liveatc.net/kdfw_twr' },
+    };
+    interface HistoryItem {
+    hex: string;
+    callsign: string;
+    type: string;
+    squawk: string;
+    alt: number;
+    vs: number;
+    lat: number;
+    lon: number;
+    note: string;
+    firstSeen: number;
+    lastSeen: number;
+    }
     const alerted = new Set();
+    const faaAlerted = new Set();
+    const blackBox = new Map<string, HistoryItem>();
     function metersBetween(lat1: number, lon1: number, lat2: number, lon2: number): number {
     const R = 6371000;
     const p1 = (lat1 * Math.PI) / 180;
@@ -23,7 +53,95 @@ const FEEDS = [
     const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
-    async function pullSquawk(sq: number) {
+    function toIcao(rawCode: string): string {
+    const c = rawCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (c.length === 4) return c;
+    const uk = new Set(['LHR', 'LGW', 'STN', 'LTN', 'MAN', 'BHX', 'EDI', 'GLA', 'BRS', 'NCL', 'BFS', 'LCY']);
+    if (uk.has(c)) return 'EG' + c;
+    return 'K' + c;
+    }
+    function plainEnglishWeather(raw: string): string {
+    if (!raw) return 'Weather report currently unavailable for this airport.';
+    const sentences = new Array();
+    if (raw.includes('SN')) sentences.push("❄️ It's snowing at this airport right now.");
+    else if (raw.includes('FZRA') || raw.includes('FZDZ')) sentences.push('🧊 Freezing rain / icing conditions reported right now.');
+    else if (raw.includes('TS')) sentences.push('⛈️ Thunderstorms are active near this airport right now.');
+    else if (raw.includes('+RA')) sentences.push('🌧️ Heavy rain at this airport right now.');
+    else if (raw.includes('RA') || raw.includes('DZ')) sentences.push("🌧️ It's raining at this airport right now.");
+    else if (raw.includes('FG') || raw.includes('BR')) sentences.push('🌫️ Heavy fog and low visibility on the runways.');
+    else sentences.push('☀️ Clear weather with no active storms or precipitation.');
+    const windMatch = raw.match(/\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT\b/);
+    if (windMatch) {
+    const dir = windMatch;
+    const spd = Number(windMatch || 0);
+    const gust = Number(windMatch || 0);
+    if (gust >= 30) sentences.push('⚠️ Strong gusts up to ' + gust + ' kt from ' + dir + '° (crosswind/windshear risk).');
+    else if (spd >= 20) sentences.push('💨 Breezy winds at ' + spd + ' kt from ' + dir + '°.');
+    else sentences.push('Light winds at ' + spd + ' kt from ' + dir + '°.');
+    }
+    return sentences.join(' ');
+    }
+    function humanizeFaaReason(raw: string): string {
+    const r = raw.toLowerCase();
+    if (r.includes('thunderstorm') || r.includes('tstorm')) return 'thunderstorms';
+    if (r.includes('snow') || r.includes('ice')) return 'snow and ice';
+    if (r.includes('rain')) return 'heavy rain';
+    if (r.includes('wind')) return 'strong winds';
+    if (r.includes('fog') || r.includes('low ceilings') || r.includes('visibility')) return 'low visibility / fog';
+    if (r.includes('volume')) return 'heavy air traffic volume';
+    if (r.includes('staffing')) return 'ATC staffing shortages';
+    if (r.includes('runway') || r.includes('construction')) return 'runway closure';
+    return r;
+    }
+    async function fetchAllFaaAlerts(): Promise<Array<{ key: string; arpt: string; title: string; body: string }>> {
+    const alerts = new Array<{ key: string; arpt: string; title: string; body: string }>();
+    try {
+    const r = await fetch('https://nasstatus.faa.gov/api/airport-status-information', {
+    headers: { 'User-Agent': 'Squawk3D/1.0' },
+    });
+    if (!r.ok) return alerts;
+    const xml = await r.text();
+    const gsMatches = Array.from(xml.matchAll(/<Ground_Stop>([\s
+    §§
+    §
+    ]*?)</Ground_Stop>/g));
+    for (const m of gsMatches) {
+    const block = m[1] || '';
+    const arpt = block.match(/<ARPT>([^<]+)</ARPT>/)?.[1] || '';
+    const reasonRaw = block.match(/<Reason>([^<]+)</Reason>/)?.[1] || 'weather';
+    if (arpt) {
+    const reason = humanizeFaaReason(reasonRaw);
+    alerts.push({
+    key: 'GS-' + arpt + '-' + reason,
+    arpt,
+    title: '🚨 Ground stop at ' + arpt + ' right now due to ' + reason,
+    body: 'FAA has issued an active Ground Stop for flights bound for ' + arpt + ' due to ' + reason + '. Tap to view live weather & ATC.',
+    });
+    }
+    }
+    const gdMatches = Array.from(xml.matchAll(/<Ground_Delay>([\s
+    §§
+    §
+    ]*?)</Ground_Delay>/g));
+    for (const m of gdMatches) {
+    const block = m[1] || '';
+    const arpt = block.match(/<ARPT>([^<]+)</ARPT>/)?.[1] || '';
+    const avg = block.match(/<Avg>([^<]+)</Avg>/)?.[1] || '';
+    const reasonRaw = block.match(/<Reason>([^<]+)</Reason>/)?.[1] || 'weather';
+    if (arpt) {
+    const reason = humanizeFaaReason(reasonRaw);
+    alerts.push({
+    key: 'GD-' + arpt + '-' + reason,
+    arpt,
+    title: '🛑 Ground delay at ' + arpt + ' (' + avg + ' avg) due to ' + reason,
+    body: 'FAA Ground Delay Program active at ' + arpt + ' averaging ' + avg + ' due to ' + reason + '.',
+    });
+    }
+    }
+    } catch { /* ignore FAA timeout */ }
+    return alerts;
+    }
+]async function pullSquawk(sq: number) {
     const results = await Promise.all(
     FEEDS.map(async (base) => {
     try {
@@ -77,10 +195,48 @@ const FEEDS = [
     return incidents;
     }
     export default async function handler(
-    req: { query?: { topic?: string; feed?: string } },
+    req: { query?: { topic?: string; feed?: string; airport?: string } },
     res: { setHeader: (k: string, v: string) => void; status: (c: number) => { json: (b: unknown) => void } },
     ) {
     res.setHeader('Access-Control-Allow-Origin', '*');
+    if (req.query?.airport) {
+    const icao = toIcao(req.query.airport);
+    const shortCode = icao.replace(/^K/, '');
+    const isUs = icao.startsWith('K') && icao.length === 4;
+    const [metarRes, faaAlerts] = await Promise.all([
+    fetch('https://aviationweather.gov/api/data/metar?ids=' + icao + '&format=json', { headers: { 'User-Agent': 'Squawk3D/1.0' } })
+    .then((r) => r.json())
+    .catch(() => new Array<Record<string, unknown>>()),
+    isUs ? fetchAllFaaAlerts() : Promise.resolve(new Array<{ key: string; arpt: string; title: string; body: string }>()),
+    ]);
+    const item = Array.isArray(metarRes) && metarRes ? metarRes : {};
+    const raw = item.rawOb ? String(item.rawOb) : '';
+    const atc = LIVE_ATC[icao] || null;
+    const matched = faaAlerts.filter((a) => a.arpt === shortCode);
+    const faaSummary = isUs
+    ? matched.length
+    ? matched.map((m) => m.title.replace(/^[^\w]+/, '')).join(' · ')
+    : '✅ FAA Ops Normal: No Ground Stops or Ground Delays at ' + shortCode + ' right now.'
+    : 'Non-U.S. airport · Live weather & airfield flow active.';
+    return res.status(200).json({
+    icao,
+    name: item.name ? String(item.name) : icao,
+    lat: item.lat != null ? Number(item.lat) : null,
+    lon: item.lon != null ? Number(item.lon) : null,
+    rawMetar: raw,
+    weatherSummary: plainEnglishWeather(raw),
+    faaSummary,
+    atcLabel: atc ? atc.label : 'No LiveATC feed (UK/restricted)',
+    atcStreamUrl: atc ? atc.url : null,
+    });
+    }
+    if (req.query?.feed === 'history') {
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    for (const [k, item] of blackBox.entries()) {
+    if (item.lastSeen < cutoff) blackBox.delete(k);
+    }
+    return res.status(200).json({ history: Array.from(blackBox.values()).sort((a, b) => b.lastSeen - a.lastSeen) });
+    }
     if (req.query?.feed === 'x') {
     try {
     const r = await fetch('https://syndication.twitter.com/srv/timeline-profile/screen-name/Runway_ReportUK', {
@@ -89,24 +245,47 @@ const FEEDS = [
     const html = await r.text();
     const matches = Array.from(html.matchAll(/"full_text":"([^"]+)"/g)).slice(0, 8);
     const posts = matches.map((m) =>
-    m.replace(/\n/g, ' ').replace(/https://t.co/\w+/g, '').trim(),
+    (m || '').replace(/\n/g, ' ').replace(/https://t.co/\w+/g, '').trim(),
     );
     return res.status(200).json({ posts });
     } catch {
     return res.status(200).json({ posts: new Array() });
     }
     }
-    const [s77, s76, s75, rwy] = await Promise.all([
+    const [s77, s76, s75, rwy, faaAlerts] = await Promise.all([
     pullSquawk(7700),
     pullSquawk(7600),
     pullSquawk(7500),
     detectRunwayIncidents(),
+    fetchAllFaaAlerts(),
     ]);
     const merged = new Map<string, Record<string, unknown>>();
     for (const a of [...s77, ...s76, ...s75, ...rwy]) {
     if (a && a.hex) merged.set(String(a.hex), { ...(merged.get(String(a.hex)) || {}), ...a });
     }
     const all = Array.from(merged.values());
+    const now = Date.now();
+    for (const a of all) {
+    const hex = String(a.hex);
+    const cs = String(a.flight || a.r || hex).trim();
+    const sq = String(a.squawk || '7700');
+    const alt = a.alt_baro === 'ground' ? 0 : Number(a.alt_baro) || 0;
+    const vs = Number(a.baro_rate || a.geom_rate || 0);
+    const prev = blackBox.get(hex);
+    blackBox.set(hex, {
+    hex,
+    callsign: cs,
+    type: String(a.t || 'AIRCRAFT'),
+    squawk: sq,
+    alt,
+    vs: prev && Math.abs(prev.vs) > Math.abs(vs) ? prev.vs : vs,
+    lat: Number(a.lat || 0),
+    lon: Number(a.lon || 0),
+    note: a.incidentNote ? String(a.incidentNote) : 'SQK ' + sq,
+    firstSeen: prev ? prev.firstSeen : now,
+    lastSeen: now,
+    });
+    }
     const topic = req.query?.topic;
     if (topic) {
     for (const a of all) {
@@ -127,6 +306,20 @@ const FEEDS = [
     }).catch(() => {});
     }
     }
+    for (const fa of faaAlerts) {
+    if (!faaAlerted.has(fa.key)) {
+    faaAlerted.add(fa.key);
+    await fetch('https://ntfy.sh/' + encodeURIComponent(topic), {
+    method: 'POST',
+    headers: {
+    Title: fa.title,
+    Priority: 'high',
+    Tags: 'warning,airplane',
+    Click: 'https://squawk3d.vercel.app/?airport=' + fa.arpt,
+    },
+    body: fa.body,
+    }).catch(() => {});
     }
-    res.status(200).json({ ac: all });
+    }}
+    res.status(200).json({ ac: all, faa: faaAlerts });
     }
