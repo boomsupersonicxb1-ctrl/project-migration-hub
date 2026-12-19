@@ -31,7 +31,7 @@ else if (/\bFZRA\b|\bFZDZ\b|\bPL\b|\bGR\b/.test(raw)) parts.push('🧊 Freezing 
 else if (/\bTS\b|TSRA|VCTS/.test(raw)) parts.push('⛈️ Thunderstorms active near this airport right now.');
 else if (/+RA\b/.test(raw)) parts.push('🌧️ Heavy rain at this airport right now.');
 else if (/\bRA\b|\bSHRA\b|\bDZ\b/.test(raw)) parts.push("🌧️ It's raining at this airport right now.");
-else if (/\bFG\b|\bBR\b|\b1/4SM\b|\b1/2SM\b|\b0[0-8]00\b/.test(raw)) parts.push('🌫️ Fog and low visibility on the runways.');
+else if (raw.includes('FG') || raw.includes('BR') || raw.includes('1/4SM') || raw.includes('1/2SM')) parts.push('🌫️ Fog and low visibility on the runways.');
 else parts.push('☀️ Clear weather with no active storms or rain.');
 const wm = raw.match(/\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT\b/);
 if (wm) {
