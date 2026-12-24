@@ -251,45 +251,57 @@ const toggleStream = async () => {
         );
         }
         export function HudCard(props: {
-        data: {
-        callsign: string; airline: string; routeLabel: string; typeLabel: string;
-        registration: string; aircraftAge: string; scheduledTime: string; estimatedTime: string;
-        incidentNote?: string; alt: string; vs: string; diversion: string; squawk: number;
-        atcLabel: string; atcStreamUrl: string | null; groundSpeed: string; airborne: boolean; alertText: string;
-        };
-        canDispatch: boolean; arffStatus: string; onDispatch: () => void; onClose: () => void;
-        onReplay: () => void; onToggle3d: () => void; onToggleFollow: () => void; onToggleIsolate: () => void;
-        follow: boolean; isolate: boolean; view3d: boolean;
-        }) {
-        const { data, canDispatch, arffStatus, onDispatch, onClose, onReplay, onToggle3d, onToggleFollow, onToggleIsolate } = props;
-        const isUrgent = Boolean(data.incidentNote) || data.squawk === 7700 || data.squawk === 7500;
-        const cell = (label: string, val: string, span = '') =>
-        h('div', { className: 'rounded-xl bg-white/5 px-3 py-2 ' + span },
-        h('label', { className: 'block text-[10px] uppercase tracking-[0.12em] text-dim' }, label),
-        h('p', { className: 'mt-0.5 text-[13px] font-semibold' }, val)
-        );
-        const sqkBadge = isUrgent ? 'rounded-lg px-2.5 py-1 text-xs font-extrabold bg-emergency text-white' : 'rounded-lg px-2.5 py-1 text-xs font-extrabold bg-warning text-black';
-        return h('div', { className: 'flight-hud fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+12px)] z-30 mx-auto max-w-[460px] rounded-[22px] border border-white/15 bg-hud p-4 shadow-hud backdrop-blur-xl' },
-        h('div', { className: 'flex items-start justify-between' },
-        h('div', null,
-        h('div', { className: 'flex items-center gap-2' }, h('span', { className: 'text-[26px] font-extrabold tracking-[0.04em]' }, data.callsign), h('span', { className: 'rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-bold text-ink' }, data.routeLabel)),
-        h('div', { className: 'text-[12px] text-dim' }, data.airline + ' · ' + data.typeLabel)
-        ),
-        h('div', { className: 'flex items-center gap-2' }, h('span', { className: sqkBadge }, data.incidentNote ? 'SITUATION' : 'SQK ' + data.squawk), h('button', { onClick: onClose, className: 'flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/10 text-xs text-dim' }, '✕'))
-        ),
-        data.incidentNote && h('div', { className: 'mt-2.5 rounded-xl border border-emergency/40 bg-emergency/15 px-3 py-2 text-xs font-bold text-white' }, '🚨 ' + data.incidentNote),
-        h('div', { className: 'mt-3 grid grid-cols-2 gap-2' },
-        cell('Registration', data.registration), cell('Aircraft Age', data.aircraftAge), cell('Scheduled', data.scheduledTime), cell('Estimated Arrival', data.estimatedTime),
-        cell('Altitude', data.alt + ' ft'), cell('Ground Speed', data.groundSpeed + ' kt · ' + (data.airborne ? 'AIR' : 'GND')),
-        cell('Nearest Diversion & Distance', data.diversion, 'col-span-2'), cell('Vertical Rate', data.vs + ' fpm'),
-        cell('Radio Status', data.atcLabel)
-        ),
-        h('div', { className: 'mt-3 flex gap-2' },
-        (['Replay', '3D', 'Follow', 'Isolate'] as const).map((label) => h('button', { key: label, onClick: { Replay: onReplay, '3D': onToggle3d, Follow: onToggleFollow, Isolate: onToggleIsolate }[label], className: 'flex-1 rounded-full border border-white/15 bg-white/10 py-2 text-[11px] font-semibold text-ink' }, label))
-        ),
-        canDispatch && h('div', { className: 'mt-3' },
-        h('button', { onClick: onDispatch, className: 'w-full rounded-xl border border-warning/40 bg-warning/15 py-2 text-xs font-bold text-warning' }, '🚒 Dispatch ARFF Firetrucks'),
-        arffStatus && h('p', { className: 'mt-1.5 text-center text-[11px] text-dim' }, arffStatus)
-        )
-        );
-        }
+            data: {
+            callsign: string; airline: string; routeLabel: string; typeLabel: string;
+            registration: string; aircraftAge: string; scheduledTime: string; estimatedTime: string;
+            incidentNote?: string; alt: string; vs: string; diversion: string; squawk: number;
+            atcLabel: string; atcStreamUrl: string | null; groundSpeed: string; airborne: boolean; alertText: string;
+            };
+            canDispatch: boolean; arffStatus: string; onDispatch: () => void; onClose: () => void;
+            onReplay: () => void; onToggle3d: () => void; onToggleFollow: () => void; onToggleIsolate: () => void;
+            follow: boolean; isolate: boolean; view3d: boolean;
+            replayPct?: number; onChangeReplay?: (pct: number) => void;
+            }) {
+            const { data, canDispatch, arffStatus, onDispatch, onClose, onReplay, onToggle3d, onToggleFollow, onToggleIsolate, replayPct, onChangeReplay } = props;
+            const isUrgent = Boolean(data.incidentNote) || data.squawk === 7700 || data.squawk === 7500;
+            const cell = (label: string, val: string, span = '') =>
+            h('div', { className: 'rounded-xl bg-white/5 px-3 py-2 ' + span },
+            h('label', { className: 'block text-[10px] uppercase tracking-[0.12em] text-dim' }, label),
+            h('p', { className: 'mt-0.5 text-[13px] font-semibold' }, val)
+            );
+            const sqkBadge = isUrgent ? 'rounded-lg px-2.5 py-1 text-xs font-extrabold bg-emergency text-white' : 'rounded-lg px-2.5 py-1 text-xs font-extrabold bg-warning text-black';
+            return h('div', { className: 'flight-hud fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+12px)] z-30 mx-auto max-w-[460px] rounded-[22px] border border-white/15 bg-hud p-4 shadow-hud backdrop-blur-xl' },
+            h('div', { className: 'flex items-start justify-between' },
+            h('div', null,
+            h('div', { className: 'flex items-center gap-2' }, h('span', { className: 'text-[26px] font-extrabold tracking-[0.04em]' }, data.callsign), h('span', { className: 'rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-bold text-ink' }, data.routeLabel)),
+            h('div', { className: 'text-[12px] text-dim' }, data.airline + ' · ' + data.typeLabel)
+            ),
+            h('div', { className: 'flex items-center gap-2' }, h('span', { className: sqkBadge }, data.incidentNote ? 'SITUATION' : 'SQK ' + data.squawk), h('button', { onClick: onClose, className: 'flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/10 text-xs text-dim' }, '✕'))
+            ),
+            data.incidentNote && h('div', { className: 'mt-2.5 rounded-xl border border-emergency/40 bg-emergency/15 px-3 py-2 text-xs font-bold text-white' }, '🚨 ' + data.incidentNote),
+            typeof replayPct === 'number' && onChangeReplay && h('div', { className: 'mt-2.5 rounded-xl border border-warning/30 bg-white/5 px-3 py-2' },
+            h('div', { className: 'flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-warning' },
+            h('span', null, '⏪ 15m Incident Replay'),
+            h('span', null, replayPct === 100 ? 'LIVE / END' : replayPct + '%'),
+            ),
+            h('input', {
+            type: 'range', min: 0, max: 100, value: replayPct,
+            onChange: (e: React.ChangeEvent) => onChangeReplay(Number(e.target.value)),
+            className: 'mt-1.5 w-full accent-amber-400',
+            })
+            ),
+            h('div', { className: 'mt-3 grid grid-cols-2 gap-2' },
+            cell('Registration', data.registration), cell('Aircraft Age', data.aircraftAge), cell('Scheduled', data.scheduledTime), cell('Estimated Arrival', data.estimatedTime),
+            cell('Altitude', data.alt + ' ft'), cell('Ground Speed', data.groundSpeed + ' kt · ' + (data.airborne ? 'AIR' : 'GND')),
+            cell('Nearest Diversion & Distance', data.diversion, 'col-span-2'), cell('Vertical Rate', data.vs + ' fpm'),
+            cell('Radio Status', data.atcLabel)
+            ),
+            h('div', { className: 'mt-3 flex gap-2' },
+            (['Replay', '3D', 'Follow', 'Isolate'] as const).map((label) => h('button', { key: label, onClick: { Replay: onReplay, '3D': onToggle3d, Follow: onToggleFollow, Isolate: onToggleIsolate }[label], className: 'flex-1 rounded-full border border-white/15 bg-white/10 py-2 text-[11px] font-semibold text-ink' }, label))
+            ),
+            canDispatch && h('div', { className: 'mt-3' },
+            h('button', { onClick: onDispatch, className: 'w-full rounded-xl border border-warning/40 bg-warning/15 py-2 text-xs font-bold text-warning' }, '🚒 Dispatch ARFF Firetrucks'),
+            arffStatus && h('p', { className: 'mt-1.5 text-center text-[11px] text-dim' }, arffStatus)
+            )
+            );
+            } 
