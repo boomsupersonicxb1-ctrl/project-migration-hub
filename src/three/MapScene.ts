@@ -1,11 +1,10 @@
-import * as maplibregl from 'maplibre-gl';
+import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import * as airportStyleMod from '@/three/airportStyle';
 import { liveryFor } from '@/data/liveries';
+import { AIRPORTS } from '@/data/airports';
 import type { Flight } from '@/lib/flights';
-const ml = ((maplibregl as unknown as { default?: typeof maplibregl }).default || maplibregl) as typeof maplibregl;
 export type MapTheme = 'dark' | 'basic' | 'satellite';
 export interface MapOverlays {
 thunderstorms: boolean;
@@ -60,6 +59,7 @@ private is3d = true;
 private overlays: MapOverlays = { thunderstorms: false, heavyRain: false, snow: false, tfrs: false, noFlyZones: false };
 private radarTileUrl = '';
 constructor(container: HTMLElement, private onSelect: (id: string | null) => void) {
+const ml = (maplibregl as unknown as { default?: typeof maplibregl }).default || maplibregl;
 this.map = new ml.Map({
 container,
 style: STYLES.dark,
@@ -73,14 +73,35 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.8);
 sun.position.set(1, 2, 1.5);
 this.scene.add(sun);
 this.map.on('style.load', () => {
-try {
-const fn = Object.values(airportStyleMod).find((v) => typeof v === 'function');
-if (fn) (fn as (m: unknown) => void)(this.map);
-} catch { /* ignore */ }
+this.styleGlowingRunways();
 this.add3dLayer();
 this.applyOverlays();
 });
 this.loadRadarTimestamp();
+}
+private styleGlowingRunways() {
+try {
+for (const layer of this.map.getStyle().layers || []) {
+if (layer.id.includes('aeroway') || layer.id.includes('runway')) {
+if (layer.type === 'line') {
+this.map.setPaintProperty(layer.id, 'line-color', '#38bdf8');
+this.map.setPaintProperty(layer.id, 'line-width', 3);
+} else if (layer.type === 'fill') {
+this.map.setPaintProperty(layer.id, 'fill-color', '#0ea5e9');
+this.map.setPaintProperty(layer.id, 'fill-opacity', 0.35);
+}
+}
+}
+const pts = Object.entries(AIRPORTS).map(([code, ap]) => ({
+type: 'Feature' as const,
+properties: { code },
+geometry: { type: 'Point' as const, coordinates: [ap.lon, ap.lat] },
+}));
+if (!this.map.getSource('hub-beacons')) {
+this.map.addSource('hub-beacons', { type: 'geojson', data: { type: 'FeatureCollection', features: pts } });
+this.map.addLayer({ id: 'hub-glow', type: 'circle', source: 'hub-beacons', paint: { 'circle-radius': 8, 'circle-color': '#38bdf8', 'circle-blur': 0.8, 'circle-opacity': 0.85 } });
+}
+} catch { /* ignore */ }
 }
 private async loadRadarTimestamp() {
     try {
@@ -165,6 +186,7 @@ private async loadRadarTimestamp() {
     });
     }
     async setFlights(list: Array) {
+    const ml = (maplibregl as unknown as { default?: typeof maplibregl }).default || maplibregl;
     const keep = new Set(list.map((f) => f.id));
     for (const [id, e] of this.entries.entries()) {
     if (!keep.has(id)) {
