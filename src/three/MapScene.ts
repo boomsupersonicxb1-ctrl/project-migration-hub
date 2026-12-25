@@ -1,6 +1,7 @@
 import * as maplibregl from 'maplibre-gl';
 import * as THREE from 'three';
 import { buildAircraft } from '@/three/aircraft';
+import { applyAirportStyle } from '@/three/airportStyle';
 import { liveryFor } from '@/data/liveries';
 import type { Flight } from '@/lib/flights';
 const ml = (maplibregl as unknown as { default?: typeof maplibregl }).default || maplibregl;
@@ -19,8 +20,8 @@ pos: THREE.Vector3;
 target: THREE.Vector3;
 }
 const STYLES: Record<MapTheme, string> = {
-dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
-basic: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
+dark: 'https://tiles.openfreemap.org/styles/dark',
+basic: 'https://tiles.openfreemap.org/styles/liberty',
 satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
 };
 function makeWhite2dSvg(shape: string): string {
@@ -53,8 +54,8 @@ constructor(container: HTMLElement, private onSelect: (id: string | null) => voi
 this.map = new ml.Map({
 container,
 style: STYLES.dark,
-center: [-30, 35],
-zoom: 2.1,
+center: [-20, 38],
+zoom: 2.2,
 pitch: 45,
 bearing: 0,
 });
@@ -63,7 +64,19 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.8);
 sun.position.set(1, 2, 1.5);
 this.scene.add(sun);
 this.map.on('style.load', () => {
-try { (this.map as unknown as { setProjection?: (p: { type: string }) => void }).setProjection?.({ type: 'globe' }); } catch { /* ignore */ }
+try {
+const m = this.map as unknown as {
+setProjection?: (p: { type: string }) => void;
+setSky?: (s: Record<string, unknown>) => void;
+};
+m.setProjection?.({ type: 'globe' });
+m.setSky?.({
+'atmosphere-color': '#1d4ed8',
+'atmosphere-halo-color': '#38bdf8',
+'atmosphere-intensity': 0.9,
+});
+} catch { /* ignore / }
+try { applyAirportStyle(this.map); } catch { / ignore */ }
 this.add3dLayer();
 this.applyOverlays();
 });
