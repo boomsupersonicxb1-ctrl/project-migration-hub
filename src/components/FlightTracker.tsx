@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MapScene } from '@/three/MapScene';
+import { MapScene, type MapTheme, type MapOverlays } from '@/three/MapScene';
 import { fetchSquawk, loadFlights, type Flight } from '@/lib/flights';
 import { liveryFor } from '@/data/liveries';
 import { SHAPE_LABEL } from '@/data/aircraftTypes';
@@ -7,38 +7,35 @@ import { AIRPORTS } from '@/data/airports';
 import { greatCircleAngle, radiansToNm } from '@/lib/geo';
 import { TopBar, ChipBar, ZoomControls, HudCard } from '@/components/Ui';
 import { canDispatchArff } from '@/lib/arff';
-import { recordFlightPoint, getFlightTrail, getTodaysFeaturedStory } from '@/lib/replay';
+import { recordFlightPoint, getFlightTrail } from '@/lib/replay';
 const h = React.createElement;
-function chime() {
-try {
-const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-const ctx = new Ctx();
-const osc = ctx.createOscillator();
-osc.frequency.setValueAtTime(980, ctx.currentTime);
-osc.connect(ctx.destination);
-osc.start();
-osc.stop(ctx.currentTime + 0.18);
-} catch { /* ignore */ }
+interface ExtendedFlight extends Flight {
+acarsRaw?: string;
 }
 export default function FlightTracker() {
 const containerRef = useRef(null);
 const sceneRef = useRef<MapScene | null>(null);
-const seenRef = useRef<Set>(new Set());
 const [flights, setFlights] = useState<Array>(() => new Array());
+const [archiveFlights, setArchiveFlights] = useState<Array>(() => new Array());
 const [loading, setLoading] = useState(true);
-const [alerts, setAlerts] = useState(false);
-const [banner, setBanner] = useState<string | null>(null);
 const [selected, setSelected] = useState<string | null>(null);
 const [follow, setFollow] = useState(false);
 const [isolate, setIsolate] = useState(false);
 const [view3d, setView3d] = useState(true);
 const [arff, setArff] = useState('');
+const [theme, setTheme] = useState('dark');
+const [overlays, setOverlays] = useState({
+thunderstorms: false,
+heavyRain: false,
+snow: false,
+tfrs: false,
+noFlyZones: false,
+});
+const [archiveTier, setArchiveTier] = useState<'free' | '30d' | '365d'>('free');
 const [replayPct, setReplayPct] = useState(100);
-const [storyActive, setStoryActive] = useState(false);
-const featured = useMemo(() => getTodaysFeaturedStory(), []);
 useEffect(() => {
     if (!containerRef.current) return;
-    const scene = new MapScene(containerRef.current, (id) => { setStoryActive(false); setSelected(id); });
+    const scene = new MapScene(containerRef.current, (id) => setSelected(id));
     sceneRef.current = scene;
     let dead = false;
     const load = async () => {
@@ -48,98 +45,117 @@ useEffect(() => {
     const exc = recordFlightPoint(fl.id, { t: Date.now(), lat: fl.lat, lon: fl.lon, alt: fl.alt, hdg: fl.hdg, gs: fl.gs });
     return exc && !fl.incidentNote ? { ...fl, incidentNote: exc } : fl;
     });
-    for (const fl of enriched) {
-    if (!seenRef.current.has(fl.id)) {
-    seenRef.current.add(fl.id);
-    if (alerts) {
-    chime();
-    setBanner('🚨 ' + fl.callsign + ' (' + fl.typeName + ') · ' + Math.round(fl.alt).toLocaleString() + ' ft');
-    }
-    }
-    }
     setFlights(enriched);
     setLoading(false);
-    if (!storyActive) await scene.setFlights(enriched);
+    await scene.setFlights(enriched);
     };
     load();
     const iv = setInterval(load, 15_000);
     return () => { dead = true; clearInterval(iv); scene.dispose(); sceneRef.current = null; };
-    }, [alerts, storyActive]);
+    }, []);
+    useEffect(() => {
+    if (archiveTier === 'free') { setArchiveFlights(new Array()); return; }
+    fetch('/api/squawk?history=' + archiveTier)
+    .then((r) => r.json())
+    .then((j) => {
+    const list = Array.isArray(j.history) ? j.history : new Array<Record<string, unknown>>();
+    const mapped: Array = list.map((item: Record<string, unknown>) => ({
+    id: String(item.id || ''),
+    callsign: String(item.callsign || 'UNKNOWN'),
+    typeName: String(item.type || 'AIRCRAFT'),
+    shape: 'jet',
+    origin: String(item.origin || '---'),
+    dest: String(item.dest || '---'),
+    registration: String(item.registration || 'N/A'),
+    aircraftAge: 'N/A',
+    scheduledTime: '---',
+    estimatedTime: '---',
+    incidentNote: String(item.incidentNote || ''),
+    acarsRaw: item.acarsRaw ? String(item.acarsRaw) : undefined,
+    lat: Number(item.lat || 0),
+    lon: Number(item.lon || 0),
+    alt: Number(item.alt || 0),
+    hdg: 0,
+    gs: Number(item.gs || 0),
+    vs: Number(item.vs || 0),
+    squawk: Number(item.squawk || 7700),
+    }));
+    setArchiveFlights(mapped);
+    })
+    .catch(() => setArchiveFlights(new Array()));
+    }, [archiveTier]);
     useEffect(() => { setReplayPct(100); setArff(''); sceneRef.current?.setFocus(selected); }, [selected]);
     useEffect(() => { sceneRef.current?.setFollow(follow); }, [follow]);
     useEffect(() => { sceneRef.current?.setIsolate(isolate); }, [isolate, selected]);
+    const displayedFlights = useMemo(() => {
+    if (archiveTier === 'free') return flights;
+    const seen = new Set(flights.map((f) => f.id));
+    return [...flights, ...archiveFlights.filter((a) => !seen.has(a.id))];
+    }, [flights, archiveFlights, archiveTier]);
     useEffect(() => {
-    if (!storyActive || !featured || !sceneRef.current) return;
-    const idx = Math.min(featured.points.length - 1, Math.floor((replayPct / 100) * (featured.points.length - 1)));
-    const pt = featured.points[idx];
-    const storyFlight: Flight = {
-    id: featured.id, callsign: featured.callsign, typeName: featured.type, shape: 'airliner',
-    origin: 'SLC', dest: 'SEA', registration: 'N3754A', aircraftAge: '11 yrs',
-    scheduledTime: '18:10', estimatedTime: '18:14', incidentNote: featured.note,
-    lat: pt.lat, lon: pt.lon, alt: pt.alt, hdg: pt.hdg, gs: pt.gs, vs: pt.alt > 0 ? -700 : 0, squawk: 7700,
-    };
-    sceneRef.current.setFlights([storyFlight]).then(() => sceneRef.current?.setFocus(featured.id));
-    }, [storyActive, featured, replayPct]);
-    const openFeaturedStory = () => {
-    if (!featured) return;
-    setSelected(null);
-    setReplayPct(0);
-    setStoryActive(true);
-    };
-    const activeFlights = useMemo(() => {
-    if (storyActive && featured) {
-    const idx = Math.min(featured.points.length - 1, Math.floor((replayPct / 100) * (featured.points.length - 1)));
-    const pt = featured.points[idx];
-    return [{
-    id: featured.id, callsign: featured.callsign, typeName: featured.type, shape: 'airliner' as const,
-    origin: 'SLC', dest: 'SEA', registration: 'N3754A', aircraftAge: '11 yrs',
-    scheduledTime: '18:10', estimatedTime: '18:14', incidentNote: featured.note,
-    lat: pt.lat, lon: pt.lon, alt: pt.alt, hdg: pt.hdg, gs: pt.gs, vs: pt.alt > 0 ? -700 : 0, squawk: 7700,
-    }];
-    }
-    return flights;
-    }, [storyActive, featured, replayPct, flights]);
-    const sel = useMemo(() => activeFlights.find((f) => f.id === (storyActive && featured ? featured.id : selected)), [activeFlights, storyActive, featured, selected]);
+    if (!selected || replayPct === 100 || !sceneRef.current) return;
+    const trail = getFlightTrail(selected);
+    if (trail.length < 2) return;
+    const idx = Math.min(trail.length - 1, Math.floor((replayPct / 100) * (trail.length - 1)));
+    const pt = trail[idx];
+    const updated = displayedFlights.map((f) => (f.id === selected ? { ...f, lat: pt.lat, lon: pt.lon, alt: pt.alt, hdg: pt.hdg, gs: pt.gs } : f));
+    sceneRef.current.setFlights(updated);
+    }, [selected, replayPct, displayedFlights]);
+    const sel = useMemo(() => displayedFlights.find((f) => f.id === selected), [selected, displayedFlights]);
     const hud = useMemo(() => {
     if (!sel) return null;
-    const ap = AIRPORTS[sel.dest] || { name: 'Seattle-Tacoma Intl', lat: 47.4502, lon: -122.3088 };
+    const ap = AIRPORTS[sel.dest] || { name: sel.dest || 'Nearest Airfield', lat: sel.lat, lon: sel.lon };
     const liv = liveryFor(sel.callsign);
     const d = radiansToNm(greatCircleAngle(sel.lat, sel.lon, ap.lat, ap.lon));
     return {
-    callsign: sel.callsign, airline: liv.name, routeLabel: sel.origin + ' → ' + sel.dest,
-    typeLabel: sel.typeName + ' · ' + SHAPE_LABEL[sel.shape], registration: sel.registration,
-    aircraftAge: sel.aircraftAge, scheduledTime: sel.scheduledTime, estimatedTime: sel.estimatedTime,
-    incidentNote: sel.incidentNote, alt: Math.round(sel.alt).toLocaleString(),
+    callsign: sel.callsign,
+    airline: liv.name,
+    routeLabel: sel.origin + ' → ' + sel.dest,
+    typeLabel: sel.typeName + ' · ' + (SHAPE_LABEL[sel.shape] || 'Aircraft'),
+    registration: sel.registration,
+    aircraftAge: sel.aircraftAge,
+    scheduledTime: sel.scheduledTime,
+    estimatedTime: sel.estimatedTime,
+    incidentNote: sel.incidentNote,
+    alt: Math.round(sel.alt).toLocaleString(),
     vs: (sel.vs > 0 ? '▲ +' : sel.vs < 0 ? '▼ ' : '') + Math.round(sel.vs),
-    diversion: ap.name + ' (' + sel.dest + ') · ' + d + ' nm', squawk: sel.squawk,
-    atcLabel: 'Use Airport Desk for authorized audio', atcStreamUrl: null,
-    groundSpeed: String(Math.round(sel.gs)), airborne: sel.alt > 50, alertText: '',
+    diversion: ap.name + ' (' + sel.dest + ') · ' + d + ' nm',
+    squawk: sel.squawk,
+    groundSpeed: String(Math.round(sel.gs)),
+    airborne: sel.alt > 50,
+    acarsRaw: sel.acarsRaw,
     };
     }, [sel]);
-    const trailCount = sel ? (storyActive && featured ? featured.points.length : getFlightTrail(sel.id).length) : 0;
     return h('div', { className: 'fixed inset-0 bg-night text-ink' },
     h('div', { ref: containerRef, style: { position: 'absolute', inset: 0, width: '100%', height: '100%' } }),
-    h(TopBar, { loading, count: flights.length, alertsEnabled: alerts, onToggleAlerts: () => { setAlerts((v) => !v); chime(); } }),
-    featured && !storyActive && h('div', { className: 'fixed inset-x-4 top-[calc(env(safe-area-inset-top,0px)+136px)] z-20 mx-auto max-w-[460px]' },
-    h('button', { onClick: openFeaturedStory, className: 'flex w-full items-center justify-between rounded-xl border border-warning/40 bg-warning/15 px-3.5 py-2 text-left text-[11px] font-bold text-white backdrop-blur-lg' },
-    h('span', null, '🎬 ' + featured.bannerText),
-    h('span', { className: 'text-warning' }, '→')
-    )
-    ),
-    h(ChipBar, { flights, selected, onSelect: (id) => { setStoryActive(false); setSelected(id); }, loading }),
-    banner && h('div', { className: 'fixed inset-x-4 top-28 z-30 mx-auto flex max-w-[460px] justify-between rounded-xl bg-emergency px-3.5 py-2 text-xs font-bold text-white' }, h('span', null, banner), h('button', { onClick: () => setBanner(null) }, '✕')),
+    h(TopBar, {
+    loading,
+    count: displayedFlights.length,
+    theme,
+    onChangeTheme: (t) => { setTheme(t); sceneRef.current?.setTheme(t); },
+    overlays,
+    onChangeOverlays: (o) => { setOverlays(o); sceneRef.current?.setOverlays(o); },
+    onFlyToAirport: (lat, lon) => sceneRef.current?.flyToAirport(lat, lon),
+    archiveTier,
+    onChangeTier: setArchiveTier,
+    }),
+    h(ChipBar, { flights: displayedFlights, selected, onSelect: setSelected, loading }),
     h(ZoomControls, { onZoom: (d: number) => sceneRef.current?.zoomBy(d) }),
     hud && sel && h(HudCard, {
-    data: hud, canDispatch: canDispatchArff(sel), arffStatus: arff,
+    data: hud,
+    canDispatch: canDispatchArff(sel),
+    arffStatus: arff,
     onDispatch: () => setArff(sceneRef.current?.dispatchArff(sel.id) || ''),
-    onClose: () => { setStoryActive(false); setSelected(null); },
-    onReplay: () => setReplayPct((p) => (p >= 100 ? 0 : Math.min(100, p + 15))),
+    onClose: () => setSelected(null),
     onToggle3d: () => setView3d((v) => { sceneRef.current?.setTilt(!v); return !v; }),
     onToggleFollow: () => setFollow((v) => !v),
     onToggleIsolate: () => setIsolate((v) => !v),
-    follow, isolate, view3d,
-    replayPct: trailCount > 1 ? replayPct : undefined,
-    onChangeReplay: trailCount > 1 ? setReplayPct : undefined,
+    follow,
+    isolate,
+    view3d,
+    archiveTier,
+    replayPct,
+    onChangeReplay: setReplayPct,
     })
     );
     }
