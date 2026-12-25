@@ -1,4 +1,4 @@
-import maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -59,8 +59,7 @@ private is3d = true;
 private overlays: MapOverlays = { thunderstorms: false, heavyRain: false, snow: false, tfrs: false, noFlyZones: false };
 private radarTileUrl = '';
 constructor(container: HTMLElement, private onSelect: (id: string | null) => void) {
-const ml = (maplibregl as unknown as { default?: typeof maplibregl }).default || maplibregl;
-this.map = new ml.Map({
+this.map = new maplibregl.Map({
 container,
 style: STYLES.dark,
 center: [-73.82, 40.71],
@@ -81,7 +80,7 @@ this.loadRadarTimestamp();
 }
 private styleGlowingRunways() {
 try {
-for (const layer of this.map.getStyle().layers || []) {
+for (const layer of this.map.getStyle().layers ||) {
 if (layer.id.includes('aeroway') || layer.id.includes('runway')) {
 if (layer.type === 'line') {
 this.map.setPaintProperty(layer.id, 'line-color', '#38bdf8');
@@ -186,7 +185,6 @@ private async loadRadarTimestamp() {
     });
     }
     async setFlights(list: Array) {
-    const ml = (maplibregl as unknown as { default?: typeof maplibregl }).default || maplibregl;
     const keep = new Set(list.map((f) => f.id));
     for (const [id, e] of this.entries.entries()) {
     if (!keep.has(id)) {
@@ -197,7 +195,7 @@ private async loadRadarTimestamp() {
     }
     }
     for (const f of list) {
-    const mc = ml.MercatorCoordinate.fromLngLat([f.lon, f.lat], Math.max(80, f.alt * 0.3048));
+    const mc = maplibregl.MercatorCoordinate.fromLngLat([f.lon, f.lat], Math.max(80, f.alt * 0.3048));
     const sc = mc.meterInMercatorCoordinateUnits() * 140;
     const target = new THREE.Vector3(mc.x, mc.y, mc.z);
     let e = this.entries.get(f.id);
@@ -229,7 +227,7 @@ private async loadRadarTimestamp() {
     el.style.height = '28px';
     el.style.cursor = 'pointer';
     el.onclick = (ev) => { ev.stopPropagation(); this.onSelect(f.id); };
-    mk = new ml.Marker({ element: el, rotationAlignment: 'map' }).setLngLat([f.lon, f.lat]).addTo(this.map);
+    mk = new maplibregl.Marker({ element: el, rotationAlignment: 'map' }).setLngLat([f.lon, f.lat]).addTo(this.map);
     this.markers2d.set(f.id, mk);
     }
     mk.setLngLat([f.lon, f.lat]).setRotation(f.hdg);
