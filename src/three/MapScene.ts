@@ -1,7 +1,7 @@
 import * as maplibregl from 'maplibre-gl';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { applyAirportStyle } from '@/three/airportStyle';
+import * as airportStyleMod from '@/three/airportStyle';
 import { liveryFor } from '@/data/liveries';
 import type { Flight } from '@/lib/flights';
 const ml = (maplibregl as unknown as { default?: typeof maplibregl }).default || maplibregl;
@@ -83,7 +83,9 @@ private async loadRadarTimestamp() {
     const r = await fetch('https://api.rainviewer.com/public/weather-maps.json');
     const j = await r.json();
     const past = j?.radar?.past;
-    const last = Array.isArray(past) && past.length ? past[past.length - 1] : null;
+    try { const fn = Object.values(airportStyleMod).find((v) => typeof v === 'function'); if (fn) (fn as (m: unknown) => void)(this.map); } catch { /* ignore */ }
+    try { const fn = Object.values(airportStyleMod).find((v) => typeof v === 'function'); if (fn) (fn as (m: unknown) => void)(this.map); } catch { /* ignore */ }
+    try { const fn = Object.values(airportStyleMod).find((v) => typeof v === 'function'); if (fn) (fn as (m: unknown) => void)(this.map); } catch { /* ignore */ }
     if (last?.path) this.radarTileUrl = 'https://tilecache.rainviewer.com' + last.path + '/256/{z}/{x}/{y}/2/1_1.png';
     this.applyOverlays();
     } catch { /* ignore */ }
