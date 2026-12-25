@@ -1,6 +1,6 @@
 import * as maplibregl from 'maplibre-gl';
 import * as THREE from 'three';
-import { buildAircraft } from '@/three/aircraft';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { applyAirportStyle } from '@/three/airportStyle';
 import { liveryFor } from '@/data/liveries';
 import type { Flight } from '@/lib/flights';
@@ -20,10 +20,17 @@ pos: THREE.Vector3;
 target: THREE.Vector3;
 }
 const STYLES: Record<MapTheme, string> = {
-dark: 'https://demotiles.maplibre.org/style.json',
-basic: 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json',
+dark: 'https://tiles.openfreemap.org/styles/dark',
+basic: 'https://tiles.openfreemap.org/styles/liberty',
 satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
 };
+function glbFor(callsign: string, shape: string): string {
+const cs = callsign.toUpperCase();
+if (cs.startsWith('UAL') && shape === 'heavy') return '/ual_7772.glb';
+if (cs.startsWith('UAL')) return '/ual_a321nx.glb';
+if (shape === 'heavy') return '/ual_7876.glb';
+return '/wht_a322.glb';
+}
 function makeWhite2dSvg(shape: string): string {
 const paths: Record<string, string> = {
 heavy: 'M12 2L14 9L22 14V16L14 13.5V19L17 21V22.5L12 21L7 22.5V21L10 19V13.5L2 16V14L10 9L12 2Z',
@@ -42,6 +49,7 @@ private map: maplibregl.Map;
 private scene = new THREE.Scene();
 private camera = new THREE.Camera();
 private renderer!: THREE.WebGLRenderer;
+private loader = new GLTFLoader();
 private entries = new Map<string, Entry>();
 private markers2d = new Map<string, maplibregl.Marker>();
 private focusId: string | null = null;
@@ -54,29 +62,17 @@ constructor(container: HTMLElement, private onSelect: (id: string | null) => voi
 this.map = new ml.Map({
 container,
 style: STYLES.dark,
-center: [-20, 38],
-zoom: 2.2,
-pitch: 45,
-bearing: 0,
+center: [-73.7781, 40.6413],
+zoom: 11.2,
+pitch: 58,
+bearing: -18,
 });
-this.scene.add(new THREE.AmbientLight(0xffffff, 1.4));
+this.scene.add(new THREE.AmbientLight(0xffffff, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.8);
 sun.position.set(1, 2, 1.5);
 this.scene.add(sun);
 this.map.on('style.load', () => {
-try {
-const m = this.map as unknown as {
-setProjection?: (p: { type: string }) => void;
-setSky?: (s: Record<string, unknown>) => void;
-};
-m.setProjection?.({ type: 'globe' });
-m.setSky?.({
-'atmosphere-color': '#1d4ed8',
-'atmosphere-halo-color': '#38bdf8',
-'atmosphere-intensity': 0.9,
-});
-} catch { /* ignore / }
-try { applyAirportStyle(this.map); } catch { / ignore */ }
+try { applyAirportStyle(this.map); } catch { /* ignore */ }
 this.add3dLayer();
 this.applyOverlays();
 });
@@ -176,11 +172,18 @@ private async loadRadarTimestamp() {
     }
     for (const f of list) {
     const mc = ml.MercatorCoordinate.fromLngLat([f.lon, f.lat], Math.max(80, f.alt * 0.3048));
-    const sc = mc.meterInMercatorCoordinateUnits() * 420;
+    const sc = mc.meterInMercatorCoordinateUnits() * 140;
     const target = new THREE.Vector3(mc.x, mc.y, mc.z);
     let e = this.entries.get(f.id);
     if (!e) {
-    const g = buildAircraft(f.shape, liveryFor(f.callsign));
+    const g = new THREE.Group();
+    const liv = liveryFor(f.callsign);
+    this.loader.load(glbFor(f.callsign, f.shape), (gltf) => {
+    g.add(gltf.scene);
+    }, undefined, () => {
+    const box = new THREE.Mesh(new THREE.BoxGeometry(2, 0.4, 2.4), new THREE.MeshStandardMaterial({ color: liv.fuselage }));
+    g.add(box);
+    });
     g.scale.set(sc, sc, sc);
     g.position.copy(target);
     this.scene.add(g);
@@ -211,7 +214,7 @@ private async loadRadarTimestamp() {
     this.focusId = id;
     if (!id) return;
     const e = this.entries.get(id);
-    if (e) this.map.flyTo({ center: [e.f.lon, e.f.lat], zoom: 11.5, pitch: this.is3d ? 62 : 0, duration: 1200 });
+    if (e) this.map.flyTo({ center: [e.f.lon, e.f.lat], zoom: 12.2, pitch: this.is3d ? 62 : 0, duration: 1200 });
     }
     setTilt(v: boolean) {
     this.is3d = v;
