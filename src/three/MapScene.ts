@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { buildAircraft } from '@/three/aircraft';
 import { liveryFor } from '@/data/liveries';
 import type { Flight } from '@/lib/flights';
+const ml = (maplibregl as unknown as { default?: typeof maplibregl }).default || maplibregl;
 export type MapTheme = 'dark' | 'basic' | 'satellite';
 export interface MapOverlays {
 thunderstorms: boolean;
@@ -36,39 +37,39 @@ return 'data:image/svg+xml;utf8,' + encodeURIComponent(
 );
 }
 export class MapScene {
-    private map: maplibregl.Map;
-    private scene = new THREE.Scene();
-    private camera = new THREE.Camera();
-    private renderer!: THREE.WebGLRenderer;
-    private entries = new Map<string, Entry>();
-    private markers2d = new Map<string, maplibregl.Marker>();
-    private focusId: string | null = null;
-    private follow = false;
-    private isolate = false;
-    private is3d = true;
-    private arffMesh: THREE.Group | null = null;
-    private overlays: MapOverlays = { thunderstorms: false, heavyRain: false, snow: false, tfrs: false, noFlyZones: false };
-    private radarTileUrl = '';
-    constructor(container: HTMLElement, private onSelect: (id: string | null) => void) {
-    this.map = new maplibregl.Map({
-    container,
-    style: STYLES.dark,
-    center: [-40, 38],
-    zoom: 2.6,
-    pitch: 58,
-    bearing: -15,
-    });
-    this.scene.add(new THREE.AmbientLight(0xffffff, 1.35));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.position.set(1, 2, 1.5);
-    this.scene.add(sun);
-    this.map.on('style.load', () => {
-    this.add3dLayer();
-    this.applyOverlays();
-    });
-    this.loadRadarTimestamp();
-    }
-    private async loadRadarTimestamp() {
+private map: maplibregl.Map;
+private scene = new THREE.Scene();
+private camera = new THREE.Camera();
+private renderer!: THREE.WebGLRenderer;
+private entries = new Map<string, Entry>();
+private markers2d = new Map<string, maplibregl.Marker>();
+private focusId: string | null = null;
+private follow = false;
+private isolate = false;
+private is3d = true;
+private overlays: MapOverlays = { thunderstorms: false, heavyRain: false, snow: false, tfrs: false, noFlyZones: false };
+private radarTileUrl = '';
+constructor(container: HTMLElement, private onSelect: (id: string | null) => void) {
+this.map = new ml.Map({
+container,
+style: STYLES.dark,
+center: [-30, 35],
+zoom: 2.1,
+pitch: 45,
+bearing: 0,
+});
+this.scene.add(new THREE.AmbientLight(0xffffff, 1.4));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+sun.position.set(1, 2, 1.5);
+this.scene.add(sun);
+this.map.on('style.load', () => {
+try { (this.map as unknown as { setProjection?: (p: { type: string }) => void }).setProjection?.({ type: 'globe' }); } catch { /* ignore */ }
+this.add3dLayer();
+this.applyOverlays();
+});
+this.loadRadarTimestamp();
+}
+private async loadRadarTimestamp() {
     try {
     const r = await fetch('https://api.rainviewer.com/public/weather-maps.json');
     const j = await r.json();
@@ -101,10 +102,7 @@ export class MapScene {
     if (hasWeather && this.radarTileUrl) {
     this.map.addSource('wx-radar', { type: 'raster', tiles: [this.radarTileUrl], tileSize: 256 });
     const hue = this.overlays.snow ? 195 : this.overlays.thunderstorms ? -35 : 0;
-    this.map.addLayer({
-    id: 'wx-radar', type: 'raster', source: 'wx-radar',
-    paint: { 'raster-opacity': 0.68, 'raster-hue-rotate': hue, 'raster-saturation': 0.5 },
-    });
+    this.map.addLayer({ id: 'wx-radar', type: 'raster', source: 'wx-radar', paint: { 'raster-opacity': 0.68, 'raster-hue-rotate': hue, 'raster-saturation': 0.5 } });
     }
     if (this.map.getLayer('airspace-fill')) this.map.removeLayer('airspace-fill');
     if (this.map.getLayer('airspace-line')) this.map.removeLayer('airspace-line');
@@ -129,102 +127,90 @@ export class MapScene {
     }
     }
     private add3dLayer() {
-        if (this.map.getLayer('aircraft-3d')) return;
-        this.map.addLayer({
-        id: 'aircraft-3d',
-        type: 'custom',
-        renderingMode: '3d',
-        onAdd: (_m, gl) => {
-        this.renderer = new THREE.WebGLRenderer({ canvas: this.map.getCanvas(), context: gl, antialias: true });
-        this.renderer.autoClear = false;
-        },
-        render: (_gl, matrix) => {
-        for (const e of this.entries.values()) {
-        e.pos.lerp(e.target, 0.15);
-        e.g.position.copy(e.pos);
-        e.g.visible = this.is3d && (!this.isolate || this.focusId === e.f.id);
-        }
-        if (this.follow && this.focusId) {
-        const cur = this.entries.get(this.focusId);
-        if (cur) this.map.setCenter([cur.f.lon, cur.f.lat]);
-        }
-        this.camera.projectionMatrix = new THREE.Matrix4().fromArray(matrix);
-        this.renderer.resetState();
-        this.renderer.render(this.scene, this.camera);
-        this.map.triggerRepaint();
-        },
-        });
-        }
-        async setFlights(list: Array) {
-        const keep = new Set(list.map((f) => f.id));
-        for (const [id, e] of this.entries.entries()) {
-        if (!keep.has(id)) {
-        this.scene.remove(e.g);
-        this.entries.delete(id);
-        this.markers2d.get(id)?.remove();
-        this.markers2d.delete(id);
-        }
-        }
-        for (const f of list) {
-        const mc = maplibregl.MercatorCoordinate.fromLngLat([f.lon, f.lat], Math.max(80, f.alt * 0.3048));
-        const sc = mc.meterInMercatorCoordinateUnits() * 420;
-        const target = new THREE.Vector3(mc.x, mc.y, mc.z);
-        let e = this.entries.get(f.id);
-        if (!e) {
-        const g = buildAircraft(f.shape, liveryFor(f.callsign));
-        g.scale.set(sc, sc, sc);
-        g.position.copy(target);
-        this.scene.add(g);
-        e = { f, g, pos: target.clone(), target };
-        this.entries.set(f.id, e);
-        } else {
-        e.f = f;
-        e.target.copy(target);
-        e.g.scale.set(sc, sc, sc);
-        }
-        e.g.rotation.set(Math.PI / 2, (-f.hdg * Math.PI) / 180, 0);
-        let mk = this.markers2d.get(f.id);
-        if (!mk) {
-        const el = document.createElement('img');
-        el.src = makeWhite2dSvg(f.shape);
-        el.style.width = '28px';
-        el.style.height = '28px';
-        el.style.cursor = 'pointer';
-        el.onclick = (ev) => { ev.stopPropagation(); this.onSelect(f.id); };
-        mk = new maplibregl.Marker({ element: el, rotationAlignment: 'map' }).setLngLat([f.lon, f.lat]).addTo(this.map);
-        this.markers2d.set(f.id, mk);
-        }
-        mk.setLngLat([f.lon, f.lat]).setRotation(f.hdg);
-        mk.getElement().style.display = !this.is3d && (!this.isolate || this.focusId === f.id) ? 'block' : 'none';
-        }}
-        flyToAirport(lat: number, lon: number) {
-        this.map.flyTo({ center: [lon, lat], zoom: 13.5, pitch: this.is3d ? 62 : 0, duration: 1400 });
-        }
-        setFocus(id: string | null) {
-        this.focusId = id;
-        if (!id) return;
-        const e = this.entries.get(id);
-        if (e) this.map.flyTo({ center: [e.f.lon, e.f.lat], zoom: 11.5, pitch: this.is3d ? 62 : 0, duration: 1200 });
-        }
-        setTilt(v: boolean) {
-        this.is3d = v;
-        this.map.easeTo({ pitch: v ? 60 : 0, duration: 600 });
-        for (const [id, mk] of this.markers2d.entries()) {
-        mk.getElement().style.display = !v && (!this.isolate || this.focusId === id) ? 'block' : 'none';
-        }
-        }
-        setFollow(v: boolean) { this.follow = v; }
-        setIsolate(v: boolean) {
-        this.isolate = v;
-        for (const [id, mk] of this.markers2d.entries()) {
-        mk.getElement().style.display = !this.is3d && (!v || this.focusId === id) ? 'block' : 'none';
-        }
-        }
-        zoomBy(d: number) { this.map.zoomTo(this.map.getZoom() + d, { duration: 250 }); }
-        dispatchArff(id: string) {
-        const e = this.entries.get(id);
-        if (!e) return '';
-        return '🚒 ARFF units dispatched to ' + e.f.callsign + ' position.';
-        }
-        dispose() { this.map.remove(); }
-        }
+    if (this.map.getLayer('aircraft-3d')) return;
+    this.map.addLayer({
+    id: 'aircraft-3d', type: 'custom', renderingMode: '3d',
+    onAdd: (_m, gl) => {
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.map.getCanvas(), context: gl, antialias: true });
+    this.renderer.autoClear = false;
+    },
+    render: (_gl, matrix) => {
+    for (const e of this.entries.values()) {
+    e.pos.lerp(e.target, 0.15);
+    e.g.position.copy(e.pos);
+    e.g.visible = this.is3d && (!this.isolate || this.focusId === e.f.id);
+    }
+    if (this.follow && this.focusId) {
+    const cur = this.entries.get(this.focusId);
+    if (cur) this.map.setCenter([cur.f.lon, cur.f.lat]);
+    }
+    this.camera.projectionMatrix = new THREE.Matrix4().fromArray(matrix);
+    this.renderer.resetState();
+    this.renderer.render(this.scene, this.camera);
+    this.map.triggerRepaint();
+    },
+    });
+    }
+    async setFlights(list: Array) {
+    const keep = new Set(list.map((f) => f.id));
+    for (const [id, e] of this.entries.entries()) {
+    if (!keep.has(id)) {
+    this.scene.remove(e.g);
+    this.entries.delete(id);
+    this.markers2d.get(id)?.remove();
+    this.markers2d.delete(id);
+    }
+    }
+    for (const f of list) {
+    const mc = ml.MercatorCoordinate.fromLngLat([f.lon, f.lat], Math.max(80, f.alt * 0.3048));
+    const sc = mc.meterInMercatorCoordinateUnits() * 420;
+    const target = new THREE.Vector3(mc.x, mc.y, mc.z);
+    let e = this.entries.get(f.id);
+    if (!e) {
+    const g = buildAircraft(f.shape, liveryFor(f.callsign));
+    g.scale.set(sc, sc, sc);
+    g.position.copy(target);
+    this.scene.add(g);
+    e = { f, g, pos: target.clone(), target };
+    this.entries.set(f.id, e);
+    } else {
+    e.f = f;
+    e.target.copy(target);
+    e.g.scale.set(sc, sc, sc);
+    }
+    e.g.rotation.set(Math.PI / 2, (-f.hdg * Math.PI) / 180, 0);
+    let mk = this.markers2d.get(f.id);
+    if (!mk) {
+    const el = document.createElement('img');
+    el.src = makeWhite2dSvg(f.shape);
+    el.style.width = '28px';
+    el.style.height = '28px';
+    el.style.cursor = 'pointer';
+    el.onclick = (ev) => { ev.stopPropagation(); this.onSelect(f.id); };
+    mk = new ml.Marker({ element: el, rotationAlignment: 'map' }).setLngLat([f.lon, f.lat]).addTo(this.map);
+    this.markers2d.set(f.id, mk);
+    }
+    mk.setLngLat([f.lon, f.lat]).setRotation(f.hdg);
+    mk.getElement().style.display = !this.is3d && (!this.isolate || this.focusId === f.id) ? 'block' : 'none';
+    }}
+    flyToAirport(lat: number, lon: number) { this.map.flyTo({ center: [lon, lat], zoom: 13.5, pitch: this.is3d ? 62 : 0, duration: 1400 }); }
+    setFocus(id: string | null) {
+    this.focusId = id;
+    if (!id) return;
+    const e = this.entries.get(id);
+    if (e) this.map.flyTo({ center: [e.f.lon, e.f.lat], zoom: 11.5, pitch: this.is3d ? 62 : 0, duration: 1200 });
+    }
+    setTilt(v: boolean) {
+    this.is3d = v;
+    this.map.easeTo({ pitch: v ? 60 : 0, duration: 600 });
+    for (const [id, mk] of this.markers2d.entries()) mk.getElement().style.display = !v && (!this.isolate || this.focusId === id) ? 'block' : 'none';
+    }
+    setFollow(v: boolean) { this.follow = v; }
+    setIsolate(v: boolean) {
+    this.isolate = v;
+    for (const [id, mk] of this.markers2d.entries()) mk.getElement().style.display = !this.is3d && (!v || this.focusId === id) ? 'block' : 'none';
+    }
+    zoomBy(d: number) { this.map.zoomTo(this.map.getZoom() + d, { duration: 250 }); }
+    dispatchArff(id: string) { const e = this.entries.get(id); return e ? '🚒 ARFF units dispatched to ' + e.f.callsign + ' position.' : ''; }
+    dispose() { this.map.remove(); }
+    }
