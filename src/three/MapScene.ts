@@ -1,10 +1,11 @@
 import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as airportStyleMod from '@/three/airportStyle';
 import { liveryFor } from '@/data/liveries';
 import type { Flight } from '@/lib/flights';
-const ml = (maplibregl as unknown as { default?: typeof maplibregl }).default || maplibregl;
+const ml = ((maplibregl as unknown as { default?: typeof maplibregl }).default || maplibregl) as typeof maplibregl;
 export type MapTheme = 'dark' | 'basic' | 'satellite';
 export interface MapOverlays {
 thunderstorms: boolean;
@@ -62,17 +63,20 @@ constructor(container: HTMLElement, private onSelect: (id: string | null) => voi
 this.map = new ml.Map({
 container,
 style: STYLES.dark,
-center: [-73.7781, 40.6413],
-zoom: 11.2,
-pitch: 58,
-bearing: -18,
+center: [-73.82, 40.71],
+zoom: 9.8,
+pitch: 55,
+bearing: -15,
 });
 this.scene.add(new THREE.AmbientLight(0xffffff, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.8);
 sun.position.set(1, 2, 1.5);
 this.scene.add(sun);
 this.map.on('style.load', () => {
-try { applyAirportStyle(this.map); } catch { /* ignore */ }
+try {
+const fn = Object.values(airportStyleMod).find((v) => typeof v === 'function');
+if (fn) (fn as (m: unknown) => void)(this.map);
+} catch { /* ignore */ }
 this.add3dLayer();
 this.applyOverlays();
 });
@@ -83,9 +87,7 @@ private async loadRadarTimestamp() {
     const r = await fetch('https://api.rainviewer.com/public/weather-maps.json');
     const j = await r.json();
     const past = j?.radar?.past;
-    try { const fn = Object.values(airportStyleMod).find((v) => typeof v === 'function'); if (fn) (fn as (m: unknown) => void)(this.map); } catch { /* ignore */ }
-    try { const fn = Object.values(airportStyleMod).find((v) => typeof v === 'function'); if (fn) (fn as (m: unknown) => void)(this.map); } catch { /* ignore */ }
-    try { const fn = Object.values(airportStyleMod).find((v) => typeof v === 'function'); if (fn) (fn as (m: unknown) => void)(this.map); } catch { /* ignore */ }
+    const last = Array.isArray(past) && past.length ? past[past.length - 1] : null;
     if (last?.path) this.radarTileUrl = 'https://tilecache.rainviewer.com' + last.path + '/256/{z}/{x}/{y}/2/1_1.png';
     this.applyOverlays();
     } catch { /* ignore */ }
