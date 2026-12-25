@@ -20,8 +20,8 @@ pos: THREE.Vector3;
 target: THREE.Vector3;
 }
 const STYLES: Record<MapTheme, string> = {
-dark: 'https://tiles.openfreemap.org/styles/dark',
-basic: 'https://tiles.openfreemap.org/styles/liberty',
+dark: 'https://demotiles.maplibre.org/style.json',
+basic: 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json',
 satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
 };
 function makeWhite2dSvg(shape: string): string {
