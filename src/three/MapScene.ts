@@ -80,7 +80,8 @@ this.loadRadarTimestamp();
 }
 private styleGlowingRunways() {
 try {
-for (const layer of this.map.getStyle().layers ||) {
+for (const layer of this.map.getStyle().layers || []) {
+    }
 if (layer.id.includes('aeroway') || layer.id.includes('runway')) {
 if (layer.type === 'line') {
 this.map.setPaintProperty(layer.id, 'line-color', '#38bdf8');
