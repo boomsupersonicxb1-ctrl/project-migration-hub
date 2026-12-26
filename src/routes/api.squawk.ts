@@ -23,7 +23,31 @@ const PERMANENT_NO_FLY: Array<GeoJSON.Feature> = [
 { type: 'Feature', properties: { kind: 'NO-FLY', name: 'EGR157/158 Central London & Windsor' }, geometry: { type: 'Polygon', coordinates: [[[-0.165, 51.490], [-0.115, 51.490], [-0.115, 51.518], [-0.165, 51.518], [-0.165, 51.490]]] } },
 { type: 'Feature', properties: { kind: 'NO-FLY', name: 'LF-P23 Paris City' }, geometry: { type: 'Polygon', coordinates: [[]] } },
 ];
-function circlePolygon(lat: number, lon: number, radiusNm: number): GeoJSON.Feature {
+const TFR_PLACES: Array<{ key: string; lat: number; lon: number; nm: number }> = [
+{ key: 'DISNEYLAND', lat: 33.8121, lon: -117.9190, nm: 3 },
+{ key: 'DISNEY WORLD', lat: 28.3852, lon: -81.5639, nm: 3 },
+{ key: 'WEST PALM BEACH', lat: 26.6771, lon: -80.0370, nm: 10 },
+{ key: 'PALM BEACH', lat: 26.6771, lon: -80.0370, nm: 10 },
+{ key: 'WASHINGTON', lat: 38.8977, lon: -77.0365, nm: 15 },
+{ key: 'BROWNSVILLE', lat: 25.9972, lon: -97.1561, nm: 8 },
+{ key: 'MCGREGOR', lat: 31.3983, lon: -97.4622, nm: 5 },
+{ key: 'ATLANTA', lat: 33.7490, lon: -84.3880, nm: 4 },
+{ key: 'SALT LAKE CITY', lat: 40.7608, lon: -111.8910, nm: 4 },
+{ key: 'NASHVILLE', lat: 36.1627, lon: -86.7816, nm: 4 },
+{ key: 'SANTA FE', lat: 35.6870, lon: -105.9378, nm: 4 },
+{ key: 'PASADENA', lat: 34.1478, lon: -118.1445, nm: 4 },
+{ key: 'AUSTIN', lat: 30.2672, lon: -97.7431, nm: 5 },
+{ key: 'CINCINNATI', lat: 39.1031, lon: -84.5120, nm: 5 },
+{ key: 'ARLINGTON', lat: 32.7357, lon: -97.1081, nm: 4 },
+{ key: 'BELGRADE', lat: 45.7772, lon: -111.1766, nm: 5 },
+{ key: 'NEW ORLEANS', lat: 29.9511, lon: -90.0715, nm: 4 },
+{ key: 'DALLAS', lat: 32.7767, lon: -96.7970, nm: 4 },
+{ key: 'KEY WEST', lat: 24.5551, lon: -81.7800, nm: 6 },
+{ key: 'GRAND FORKS', lat: 47.9611, lon: -97.4012, nm: 6 },
+{ key: 'BEALE AFB', lat: 39.1361, lon: -121.4366, nm: 6 },
+{ key: 'ANDERSEN AFB', lat: 13.5840, lon: 144.9245, nm: 8 },
+];
+function circlePolygon(lat: number, lon: number, radiusNm: number, label = 'TFR'): GeoJSON.Feature {
 const pts: Array<[number, number]> = [];
 const rDegLat = radiusNm / 60;
 const rDegLon = radiusNm / (60 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
@@ -31,72 +55,72 @@ for (let i = 0; i <= 24; i++) {
 const a = (i / 24) * Math.PI * 2;
 pts.push([lon + Math.cos(a) * rDegLon, lat + Math.sin(a) * rDegLat]);
 }
-return { type: 'Feature', properties: { kind: 'TFR' }, geometry: { type: 'Polygon', coordinates: [pts] } };
+return { type: 'Feature', properties: { kind: 'TFR', label }, geometry: { type: 'Polygon', coordinates: [pts] } };
 }
 async function fetchLiveTfrs(): Promise<Array<GeoJSON.Feature>> {
+const out: Array<GeoJSON.Feature> = [];
+const seen = new Set();
 try {
 const r = await fetch('https://tfr.faa.gov/tfrapi/exportTfrList', { headers: { 'User-Agent': 'Squawk3D/1.0' } });
 if (r.ok) {
 const list = await r.json();
 if (Array.isArray(list)) {
-const out: Array<GeoJSON.Feature> = [];
-for (const item of list.slice(0, 40)) {
-const lat = Number(item.latitude ?? item.lat);
-const lon = Number(item.longitude ?? item.lon);
-if (!Number.isNaN(lat) && !Number.isNaN(lon) && lat !== 0) {
-out.push(circlePolygon(lat, lon, Number(item.radius || 5)));
+for (const item of list) {
+const desc = String(item.description || '').toUpperCase();
+for (const p of TFR_PLACES) {
+if (desc.includes(p.key) && !seen.has(p.key)) {
+seen.add(p.key);
+out.push(circlePolygon(p.lat, p.lon, p.nm, String(item.notam_id || p.key)));
 }
 }
-if (out.length > 0) return out;
 }
 }
-} catch { /* fallback to active security TFRs */ }
-return [
-circlePolygon(26.677, -80.037, 10),
-circlePolygon(40.761, -73.974, 3),
-circlePolygon(38.713, -75.076, 5),
-circlePolygon(28.572, -80.648, 12),
-];
+}
+} catch { /* fallback below */ }
+if (out.length === 0) {
+for (const p of TFR_PLACES.slice(0, 8)) out.push(circlePolygon(p.lat, p.lon, p.nm, p.key));
+}
+return out;
 }
 interface ArchiveRecord {
-id: string; callsign: string; type: string; registration: string; origin: string; dest: string;
-incidentNote: string; acarsRaw?: string; lat: number; lon: number; alt: number; gs: number; vs: number; squawk: number; timestamp: number;
-}
-const alertedIds = new Set();
-const lowApproachSeen = new Map<string, number>();
-const landedAt = new Map<string, { t: number; lat: number; lon: number }>();
-const acarsByCallsign = new Map<string, string>();
-const archive = new Map<string, ArchiveRecord>();
-function metersBetween(lat1: number, lon1: number, lat2: number, lon2: number): number {
-const R = 6371000;
-const p1 = (lat1 * Math.PI) / 180;
-const p2 = (lat2 * Math.PI) / 180;
-const dp = ((lat2 - lat1) * Math.PI) / 180;
-const dl = ((lon2 - lon1) * Math.PI) / 180;
-const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
-return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-async function fetchFaaNewsQuote(callsign: string, airportCode: string): Promise {
-const mirrors = ['https://nitter.net/FAANews/rss', 'https://xcancel.com/FAANews/rss'];
-const numMatch = callsign.match(/\d{2,4}/);
-const fltNum = numMatch ? numMatch : '';
-for (const url of mirrors) {
-try {
-const r = await fetch(url, { headers: { 'User-Agent': 'Squawk3D/1.0' } });
-if (!r.ok) continue;
-const xml = await r.text();
-const items = xml.match(/[\s\(\S \)]?</item>/g) || [];
-for (const it of items.slice(0, 15)) {
-const desc = (it.match(/([\s\(\S \)]?)</description>/)?. || '')
-.replace(/<![CDATA\(|{}\)]>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-const upper = desc.toUpperCase();
-if ((fltNum && upper.includes('FLIGHT ' + fltNum)) || (airportCode && upper.includes(airportCode))) return desc.slice(0, 320);
-}
-} catch { /* try next */ }
-}
-return 'No comment by the FAA.';
-}
-async function pullSquawk(sq: number) {
+  id: string; callsign: string; type: string; registration: string; origin: string; dest: string;
+  incidentNote: string; acarsRaw?: string; lat: number; lon: number; alt: number; gs: number; vs: number; squawk: number; timestamp: number;
+  }
+  const alertedIds = new Set();
+  const lowApproachSeen = new Map<string, number>();
+  const landedAt = new Map<string, { t: number; lat: number; lon: number }>();
+  const acarsByCallsign = new Map<string, string>();
+  const archive = new Map<string, ArchiveRecord>();
+  function metersBetween(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000;
+  const p1 = (lat1 * Math.PI) / 180;
+  const p2 = (lat2 * Math.PI) / 180;
+  const dp = ((lat2 - lat1) * Math.PI) / 180;
+  const dl = ((lon2 - lon1) * Math.PI) / 180;
+  const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+  async function fetchFaaNewsQuote(callsign: string, airportCode: string): Promise {
+  const mirrors = ['https://nitter.net/FAANews/rss', 'https://xcancel.com/FAANews/rss'];
+  const numMatch = callsign.match(/\d{2,4}/);
+  const fltNum = numMatch ? numMatch : '';
+  for (const url of mirrors) {
+  try {
+  const r = await fetch(url, { headers: { 'User-Agent': 'Squawk3D/1.0' } });
+  if (!r.ok) continue;
+  const xml = await r.text();
+  const items = xml.match(/[\s\(\S \)]?</item>/g) || [];
+  for (const it of items.slice(0, 15)) {
+  const desc = (it.match(/([\s\(\S \)]?)</description>/)?. || '')
+  .replace(/<![CDATA\(|{}\)]>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const upper = desc.toUpperCase();
+  if ((fltNum && upper.includes('FLIGHT ' + fltNum)) || (airportCode && upper.includes(airportCode))) return desc.slice(0, 320);
+  }
+  } catch { /* try next */ }
+  }
+  return 'No comment by the FAA.';
+  }
+  async function pullSquawk(sq: number) {
   const results = await Promise.all(
   FEEDS.map(async (base) => {
   try {
