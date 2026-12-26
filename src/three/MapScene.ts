@@ -19,35 +19,25 @@ g: THREE.Group;
 pos: THREE.Vector3;
 target: THREE.Vector3;
 }
-const RASTER_STYLES: Record<MapTheme, Array> = {
-dark: [
-'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-],
-basic: [
-'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
-'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
-],
-satellite: [
-'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-],
+const VECTOR_STYLES: Record<'dark' | 'basic', string> = {
+dark: 'https://tiles.openfreemap.org/styles/dark',
+basic: 'https://tiles.openfreemap.org/styles/liberty',
 };
-function buildStyle(theme: MapTheme): maplibregl.StyleSpecification {
+function buildStyle(theme: MapTheme): string | maplibregl.StyleSpecification {
+if (theme === 'satellite') {
 return {
 version: 8,
 sources: {
-base: { type: 'raster', tiles: RASTER_STYLES[theme], tileSize: 256 },
-},
-layers: [
-{
-id: 'base-layer',
+sat: {
 type: 'raster',
-source: 'base',
-paint: theme === 'dark' ? { 'raster-brightness-min': 0.08, 'raster-contrast': 0.25 } : {},
+tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+tileSize: 256,
 },
-],
+},
+layers: [{ id: 'sat-layer', type: 'raster', source: 'sat' }],
 };
+}
+return VECTOR_STYLES[theme];
 }
 function glbFor(callsign: string, shape: string): string {
 const cs = callsign.toUpperCase();
