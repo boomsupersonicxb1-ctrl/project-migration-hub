@@ -19,25 +19,36 @@ g: THREE.Group;
 pos: THREE.Vector3;
 target: THREE.Vector3;
 }
-const VECTOR_STYLES: Record<'dark' | 'basic', string> = {
-dark: 'https://tiles.openfreemap.org/styles/dark',
-basic: 'https://tiles.openfreemap.org/styles/liberty',
-};
-function buildStyle(theme: MapTheme): string | maplibregl.StyleSpecification {
+function buildStyle(theme: MapTheme): maplibregl.StyleSpecification {
 if (theme === 'satellite') {
 return {
 version: 8,
 sources: {
-sat: {
-type: 'raster',
-tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-tileSize: 256,
-},
+sat: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256 },
 },
 layers: [{ id: 'sat-layer', type: 'raster', source: 'sat' }],
 };
 }
-return VECTOR_STYLES[theme];
+if (theme === 'basic') {
+return {
+version: 8,
+sources: {
+osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256 },
+},
+layers: [{ id: 'osm-layer', type: 'raster', source: 'osm' }],
+};
+}
+return {
+version: 8,
+sources: {
+base: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'], tileSize: 256 },
+labels: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}'], tileSize: 256 },
+},
+layers: [
+{ id: 'dark-base', type: 'raster', source: 'base' },
+{ id: 'dark-labels', type: 'raster', source: 'labels' },
+],
+};
 }
 function glbFor(callsign: string, shape: string): string {
 const cs = callsign.toUpperCase();
@@ -79,9 +90,9 @@ container.style.height = '100vh';
 this.map = new maplibregl.Map({
 container,
 style: buildStyle('dark'),
-center: [-73.82, 40.71],
-zoom: 4.2,
-pitch: 48,
+center: [-30, 35],
+zoom: 2.1,
+pitch: 42,
 bearing: 0,
 attributionControl: false,
 });
@@ -90,6 +101,18 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.8);
 sun.position.set(1, 2, 1.5);
 this.scene.add(sun);
 this.map.on('style.load', () => {
+try {
+const m = this.map as unknown as {
+setProjection?: (p: { type: string }) => void;
+setSky?: (s: Record<string, unknown>) => void;
+};
+m.setProjection?.({ type: 'globe' });
+m.setSky?.({
+'atmosphere-color': '#1e3a8a',
+'atmosphere-halo-color': '#38bdf8',
+'atmosphere-intensity': 0.85,
+});
+} catch { /* ignore */ }
 this.addHubBeacons();
 this.add3dLayer();
 this.applyOverlays();
@@ -105,7 +128,7 @@ geometry: { type: 'Point' as const, coordinates: [ap.lon, ap.lat] },
 }));
 if (!this.map.getSource('hub-beacons')) {
 this.map.addSource('hub-beacons', { type: 'geojson', data: { type: 'FeatureCollection', features: pts } });
-this.map.addLayer({ id: 'hub-glow', type: 'circle', source: 'hub-beacons', paint: { 'circle-radius': 6, 'circle-color': '#38bdf8', 'circle-blur': 0.9, 'circle-opacity': 0.7 } });
+this.map.addLayer({ id: 'hub-glow', type: 'circle', source: 'hub-beacons', paint: { 'circle-radius': 6, 'circle-color': '#38bdf8', 'circle-blur': 0.85, 'circle-opacity': 0.8 } });
 }
 } catch { /* ignore */ }
 }
