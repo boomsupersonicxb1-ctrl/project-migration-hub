@@ -1,5 +1,6 @@
 import { normalizeType } from '@/data/aircraftTypes';
 import { AIRPORTS } from '@/data/airports';
+import { DEMO_FLIGHTS } from '@/data/demoFlights';
 import { greatCircleAngle, radiansToNm } from '@/lib/geo';
 export interface Flight {
 id: string;
@@ -12,8 +13,8 @@ estimatedTime: string;
 incidentNote?: string;
 icaoType: string;
 typeName: string;
-shape: ReturnType['shape'];
-winglet: ReturnType['winglet'];
+shape: ReturnType<typeof normalizeType>['shape'];
+winglet: ReturnType<typeof normalizeType>['winglet'];
 size: number;
 squawk: number;
 lat: number;
@@ -42,12 +43,12 @@ baro_rate?: number;
 geom_rate?: number;
 gs?: number;
 }
-export async function fetchSquawk(sq: number): Promise<Array> {
+export async function fetchSquawk(sq: number): Promise<RawAircraft[]> {
 try {
 const r = await fetch('/api/squawk');
 if (r.ok) {
 const json = await r.json();
-const list = Array.isArray(json.ac) ? (json.ac as Array) : new Array();
+const list = Array.isArray(json.ac) ? (json.ac as RawAircraft[]) : new Array();
 return list.filter((a) => Number(a.squawk || 7700) === sq);
 }
 } catch { /* fallback below */ }
@@ -55,10 +56,16 @@ try {
 const r = await fetch('https://api.adsb.lol/v2/sqk/' + sq);
 if (!r.ok) return new Array();
 const json = await r.json();
-return Array.isArray(json.ac) ? (json.ac as Array) : new Array();
+return Array.isArray(json.ac) ? (json.ac as RawAircraft[]) : new Array();
 } catch {
-return new Array();
+throw new Error('Flight provider unavailable');
 }
+}
+export async function fetchCallsign(callsign: string): Promise<RawAircraft[]> {
+const r = await fetch('https://api.adsb.lol/v2/callsign/' + encodeURIComponent(callsign.trim().toUpperCase()));
+if (!r.ok) return [];
+const json = await r.json();
+return Array.isArray(json.ac) ? json.ac as RawAircraft[] : [];
 }
 function nearestAirport(lat: number, lon: number): string {
 let best = '';
@@ -84,17 +91,28 @@ if (!y || y < 1950 || y > new Date().getUTCFullYear()) return 'N/A (ADS-B)';
 return Math.max(0.1, Number((new Date().getUTCFullYear() - y + 0.4).toFixed(1))) + ' yrs (' + y + ')';
 }
 export async function loadFlights(
-fetchFeed: (sq: number) => Promise<Array> = fetchSquawk,
-): Promise<{ flights: Array; live: boolean }> {
+fetchFeed: (sq: number) => Promise<RawAircraft[]> = fetchSquawk,
+trackedCallsigns: string[] = [],
+fetchTrackedCallsign: (callsign: string) => Promise<RawAircraft[]> = fetchCallsign,
+): Promise<{ flights: Flight[]; live: boolean }> {
 try {
-const [sq7700, sq7600, sq7500] = await Promise.all([
-fetchFeed(7700).catch(() => new Array()),
-fetchFeed(7600).catch(() => new Array()),
-fetchFeed(7500).catch(() => new Array()),
+const results = await Promise.allSettled([
+fetchFeed(7700), fetchFeed(7600), fetchFeed(7500),
+...trackedCallsigns.map((callsign) => fetchTrackedCallsign(callsign)),
 ]);
+if (results.every((r) => r.status === 'rejected')) {
+return { live: false, flights: DEMO_FLIGHTS.map((f) => {
+const type = normalizeType(f.icaoType);
+return { ...f, typeName: type.name, shape: type.shape, winglet: type.winglet, size: type.size,
+registration: 'DEMO', aircraftAge: 'Demo aircraft', origin: 'DEMO', scheduledTime: 'Simulated flight',
+estimatedTime: f.alt <= 50 ? 'ON GROUND' : 'DEMO', demo: true };
+}) };
+}
 const byHex = new Map<string, RawAircraft>();
-for (const a of [...sq7700, ...sq7600, ...sq7500]) {
-if (a.lat != null && a.lon != null) byHex.set(a.hex, a);
+for (const result of results) {
+for (const a of result.status === 'fulfilled' ? result.value : []) {
+if (a.lat != null && a.lon != null && !byHex.has(a.hex)) byHex.set(a.hex, a);
+}
 }
 const entries = Array.from(byHex.values());
 if (!entries.length) return { flights: new Array(), live: true };
@@ -121,7 +139,8 @@ typeName: t.name,
 shape: t.shape,
 winglet: t.winglet,
 size: t.size,
-squawk: sq === 7700 || sq === 7600 || sq === 7500 ? sq : 7700,
+squawk: Number.isFinite(sq) ? sq : 7700,
+...(trackedCallsigns.includes(cs) && ![7700, 7600, 7500].includes(sq) ? { incidentNote: 'NON-7700 TRACKED INCIDENT' } : {}),
 lat: a.lat as number,
 lon: a.lon as number,
 heading: a.track ?? a.true_heading ?? 0,

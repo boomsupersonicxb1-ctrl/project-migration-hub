@@ -26,6 +26,18 @@ export function styleAirports(map: Map): void {
     filter: ['all', ['==', ['get', 'class'], kind], ['==', ['geometry-type'], 'Polygon']],
     paint: { 'fill-color': kind === 'apron' ? '#152330' : '#0a111a', 'fill-opacity': 0.96 },
   });
+  // Outline polygon aeroways too: some airports encode pavement as areas, not lines.
+  for (const kind of ['runway', 'taxiway']) {
+    for (const bloom of [true, false]) add({
+      id: `sq-${kind}-polygon-${bloom ? 'bloom' : 'edge'}`, type: 'line',
+      source: 'openmaptiles', 'source-layer': 'aeroway', minzoom: 8,
+      filter: ['all', ['==', ['get', 'class'], kind], ['==', ['geometry-type'], 'Polygon']],
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': kind === 'runway' ? '#42eaff' : '#ffc340',
+        'line-width': width(bloom ? 7 : 1.2, bloom ? 16 : 2.4),
+        'line-blur': bloom ? 5 : 0, 'line-opacity': bloom ? 0.85 : 1 },
+    });
+  }
   for (const regional of [false, true]) {
     const prefix = regional ? 'sq-regional' : 'sq';
     line(`${prefix}-runway-asphalt`, 'runway', { 'line-color': '#090f17', 'line-width': width(3, 70) }, regional);

@@ -6,7 +6,7 @@ export interface TrailPoint {
     hdg: number;
     gs: number;
     }
-    const trails = new Map<string, Array>();
+    const trails = new Map<string, TrailPoint[]>();
     const landedAt = new Map<string, { t: number; lat: number; lon: number }>();
     export function recordFlightPoint(id: string, pt: TrailPoint): string | undefined {
     const now = pt.t || Date.now();
@@ -15,7 +15,7 @@ export interface TrailPoint {
     if (!last || now - last.t >= 3000) {
     list.push({ ...pt, t: now });
     const cutoff = now - 15 * 60 * 1000;
-    while (list.length > 0 && list.t < cutoff) list.shift();
+    while (list.length > 0 && (list[0]?.t ?? now) < cutoff) list.shift();
     trails.set(id, list);
     }
     if (pt.alt <= 50 && pt.gs >= 85) {
@@ -30,7 +30,7 @@ export interface TrailPoint {
     }
     return undefined;
     }
-    export function getFlightTrail(id: string): Array {
+    export function getFlightTrail(id: string): TrailPoint[] {
     return trails.get(id) || new Array();
     }
     export function getTodaysFeaturedStory() {

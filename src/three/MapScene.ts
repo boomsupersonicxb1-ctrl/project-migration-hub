@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { liveryFor } from '@/data/liveries';
 import { AIRPORTS } from '@/data/airports';
 import type { Flight } from '@/lib/flights';
+import { styleAirports, updateAirportTargets, pulseAirportTargets } from './airportStyle';
 export type MapTheme = 'dark' | 'basic' | 'satellite';
 export interface MapOverlays {
 thunderstorms: boolean;
@@ -19,7 +20,7 @@ g: THREE.Group;
 pos: THREE.Vector3;
 target: THREE.Vector3;
 }
-function buildStyle(theme: MapTheme): maplibregl.StyleSpecification {
+function buildStyle(theme: MapTheme): maplibregl.StyleSpecification | string {
 if (theme === 'satellite') {
 return {
 version: 8,
@@ -38,17 +39,7 @@ osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png']
 layers: [{ id: 'osm-layer', type: 'raster', source: 'osm' }],
 };
 }
-return {
-version: 8,
-sources: {
-base: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'], tileSize: 256 },
-labels: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}'], tileSize: 256 },
-},
-layers: [
-{ id: 'dark-base', type: 'raster', source: 'base' },
-{ id: 'dark-labels', type: 'raster', source: 'labels' },
-],
-};
+return 'https://tiles.openfreemap.org/styles/dark';
 }
 function glbFor(callsign: string, shape: string): string {
 const cs = callsign.toUpperCase();
@@ -65,7 +56,7 @@ regional: 'M12 3L13.3 10L19.5 14V15.5L13.3 13.8V19L15.5 20.8V22L12 21L8.5 22V20.
 heli: 'M12 6C13.7 6 15 7.5 15 10V14L13 16V20H15V21.5H9V20H11V16L9 14V10C9 7.5 10.3 6 12 6ZM4 10H20V11.5H4V10Z',
 prop: 'M12 3L13.2 9.5L20 12V13.5L13.2 12.2V19L16 20.8V22L12 21L8 22V20.8L10.8 19V12.2L4 13.5V12L10.8 9.5L12 3Z',
 };
-const d = paths[shape] || paths.jet;
+const d = paths[shape] || paths['jet'];
 return 'data:image/svg+xml;utf8,' + encodeURIComponent(
 ''
 );
@@ -85,6 +76,8 @@ private is3d = true;
 private overlays: MapOverlays = { thunderstorms: false, heavyRain: false, snow: false, tfrs: false, noFlyZones: false };
 private radarTileUrl = '';
 constructor(container: HTMLElement, private onSelect: (id: string | null) => void) {
+maplibregl.setWorkerUrl('/maplibre-worker.mjs');
+maplibregl.setWorkerCount(2);
 container.style.width = '100vw';
 container.style.height = '100vh';
 this.map = new maplibregl.Map({
@@ -92,7 +85,8 @@ container,
 style: buildStyle('dark'),
 center: [-30, 35],
 zoom: 2.1,
-pitch: 42,
+pitch: 55,
+maxZoom: 18,
 bearing: 0,
 attributionControl: false,
 });
@@ -101,21 +95,31 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.8);
 sun.position.set(1, 2, 1.5);
 this.scene.add(sun);
 this.map.on('style.load', () => {
-try {
-const m = this.map as unknown as {
-setProjection?: (p: { type: string }) => void;
-setSky?: (s: Record<string, unknown>) => void;
-};
-m.setProjection?.({ type: 'globe' });
-m.setSky?.({
-'atmosphere-color': '#1e3a8a',
-'atmosphere-halo-color': '#38bdf8',
-'atmosphere-intensity': 0.85,
+this.map.setProjection({ type: 'globe' });
+this.map.setSky({
+'sky-color': '#070d1b',
+'horizon-color': '#38bdf8',
+'fog-color': '#1e3a8a',
+'sky-horizon-blend': 0.8,
+'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.85, 6, 0.65, 12, 0],
 });
-} catch { /* ignore */ }
+styleAirports(this.map);
+updateAirportTargets(this.map, [...this.entries.values()].map((e) => e.f));
 this.addHubBeacons();
 this.add3dLayer();
 this.applyOverlays();
+const canvas = this.map.getCanvas();
+canvas.dataset['projection'] = String(this.map.getProjection().type);
+canvas.dataset['airportGlow'] = String(!!this.map.getLayer('sq-runway-bloom'));
+canvas.dataset['mapReady'] = 'true';
+});
+this.map.on('moveend', () => {
+this.map.getCanvas().dataset['zoom'] = String(this.map.getZoom());
+});
+this.map.on('movestart', () => { this.map.getCanvas().dataset['tilesReady'] = 'false'; });
+this.map.on('idle', () => { this.map.getCanvas().dataset['tilesReady'] = 'true'; });
+this.map.on('render', () => {
+this.map.getCanvas().dataset['tilesReady'] = String(this.map.areTilesLoaded() && !this.map.isMoving());
 });
 this.loadRadarTimestamp();
 }
@@ -189,7 +193,7 @@ private async loadRadarTimestamp() {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.map.getCanvas(), context: gl, antialias: true });
     this.renderer.autoClear = false;
     },
-    render: (_gl, matrix) => {
+render: (_gl, options) => {
     for (const e of this.entries.values()) {
     e.pos.lerp(e.target, 0.15);
     e.g.position.copy(e.pos);
@@ -199,14 +203,16 @@ private async loadRadarTimestamp() {
     const cur = this.entries.get(this.focusId);
     if (cur) this.map.setCenter([cur.f.lon, cur.f.lat]);
     }
-    this.camera.projectionMatrix = new THREE.Matrix4().fromArray(matrix);
+this.camera.projectionMatrix = new THREE.Matrix4().fromArray(options.defaultProjectionData.fallbackMatrix);
+if (this.map.isStyleLoaded()) pulseAirportTargets(this.map, performance.now() / 1000, !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
     this.map.triggerRepaint();
     },
     });
     }
-    async setFlights(list: Array) {
+async setFlights(list: Flight[]) {
+updateAirportTargets(this.map, list);
     const keep = new Set(list.map((f) => f.id));
     for (const [id, e] of this.entries.entries()) {
     if (!keep.has(id)) {
@@ -227,7 +233,7 @@ private async loadRadarTimestamp() {
     this.loader.load(glbFor(f.callsign, f.shape), (gltf) => {
     g.add(gltf.scene);
     }, undefined, () => {
-    const box = new THREE.Mesh(new THREE.BoxGeometry(2, 0.4, 2.4), new THREE.MeshStandardMaterial({ color: liv.fuselage }));
+    const box = new THREE.Mesh(new THREE.BoxGeometry(2, 0.4, 2.4), new THREE.MeshStandardMaterial({ color: liv.top }));
     g.add(box);
     });
     g.scale.set(sc, sc, sc);
@@ -240,7 +246,7 @@ private async loadRadarTimestamp() {
     e.target.copy(target);
     e.g.scale.set(sc, sc, sc);
     }
-    e.g.rotation.set(Math.PI / 2, (-f.hdg * Math.PI) / 180, 0);
+e.g.rotation.set(Math.PI / 2, (-f.heading * Math.PI) / 180, 0);
     let mk = this.markers2d.get(f.id);
     if (!mk) {
     const el = document.createElement('img');
@@ -252,7 +258,7 @@ private async loadRadarTimestamp() {
     mk = new maplibregl.Marker({ element: el, rotationAlignment: 'map' }).setLngLat([f.lon, f.lat]).addTo(this.map);
     this.markers2d.set(f.id, mk);
     }
-    mk.setLngLat([f.lon, f.lat]).setRotation(f.hdg);
+mk.setLngLat([f.lon, f.lat]).setRotation(f.heading);
     mk.getElement().style.display = !this.is3d && (!this.isolate || this.focusId === f.id) ? 'block' : 'none';
     }}
     flyToAirport(lat: number, lon: number) { this.map.flyTo({ center: [lon, lat], zoom: 13.5, pitch: this.is3d ? 62 : 0, duration: 1400 }); }

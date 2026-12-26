@@ -16,13 +16,13 @@ shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
 close: 'M18 6L6 18M6 6l12 12',
 plus: 'M12 5v14M5 12h14',
 };
-function classifyIncident(input: { squawk?: number; incidentNote?: string; acarsText?: string; alt?: number; vs?: number }) {
+function classifyIncident(input: { squawk?: number; incidentNote?: string | undefined; acarsText?: string | undefined; alt?: number; vs?: number }) {
 const raw = ((input.acarsText || '') + ' ' + (input.incidentNote || '')).toUpperCase();
 const sq = Number(input.squawk || 0);
 let isDiverting = raw.includes('DIVERT') || raw.includes('ALTN') || raw.includes('RETURN TO') || raw.includes('RTB') || sq === 7700;
 let diversionAirport: string | undefined;
 const divMatch = raw.match(/\b(?:DIVERT(?:ING)?\s+TO|ALTN|RTB)\s+([A-Z]{3,4})\b/);
-if (divMatch) { isDiverting = true; diversionAirport = divMatch; }
+if (divMatch) { isDiverting = true; diversionAirport = divMatch[1]; }
 if (raw.includes('COLLISION') || raw.includes('WING') || raw.includes('GROUND PROXIMITY') || raw.includes('RUNWAY PROXIMITY')) return { badge: 'GROUND INCIDENT', summary: 'Ground collision, wing-clip, or runway proximity event detected.', isDiverting: false };
 if (raw.includes('EXCURSION') || raw.includes('SLID') || raw.includes('OFF RWY') || raw.includes('OFF RUNWAY')) return { badge: 'RUNWAY EXCURSION', summary: 'Aircraft reported off the runway surface or disabled on airfield.', isDiverting: false };
 if (raw.includes('BIRD') || raw.includes('STRIKE')) return { badge: 'BIRD STRIKE', summary: 'Bird strike reported by crew; monitoring climb and return status.', isDiverting, diversionAirport };
@@ -144,7 +144,7 @@ export function TopBar(props: {
     h('div', { className: 'relative flex-1' },
     h('div', { className: 'pointer-events-none absolute inset-y-0 left-3 flex items-center text-white/40' }, ico(I.search, 'h-3.5 w-3.5')),
     h('input', {
-    type: 'text', value: query, onChange: (e: React.ChangeEvent) => setQuery(e.target.value),
+    type: 'text', value: query, onChange: (e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value),
     placeholder: 'Find an airport weather or flight (JFK, SEA, LHR)…',
     className: 'w-full rounded-xl border border-white/15 bg-black/70 py-2 pl-9 pr-3 text-xs text-white placeholder:text-white/40 backdrop-blur-xl focus:border-white/40 focus:outline-none',
     })
@@ -341,7 +341,7 @@ export function TopBar(props: {
     h('span', null, archiveTier === '365d' ? 'Pro+ · 1-Year Replay' : 'Premium · 1-Month Replay'),
     h('span', { className: 'font-mono' }, replayPct === 100 ? 'LIVE' : replayPct + '%')
     ),
-    h('input', { type: 'range', min: 0, max: 100, value: replayPct, onChange: (e: React.ChangeEvent) => onChangeReplay(Number(e.target.value)), className: 'mt-1.5 w-full accent-white' })
+    h('input', { type: 'range', min: 0, max: 100, value: replayPct, onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChangeReplay(Number(e.target.value)), className: 'mt-1.5 w-full accent-white' })
     ),
     h('div', { className: 'mt-2.5 flex gap-1.5' },
     h('button', { onClick: onToggle3d, className: 'flex-1 rounded-lg border border-white/15 bg-white/10 py-1.5 text-[11px] font-bold text-white' }, view3d ? '2D White' : '3D Livery'),

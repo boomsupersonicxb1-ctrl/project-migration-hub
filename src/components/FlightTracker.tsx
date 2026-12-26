@@ -13,17 +13,17 @@ interface ExtendedFlight extends Flight {
 acarsRaw?: string;
 }
 export default function FlightTracker() {
-const containerRef = useRef(null);
+const containerRef = useRef<HTMLDivElement | null>(null);
 const sceneRef = useRef<MapScene | null>(null);
-const [flights, setFlights] = useState<Array>(() => new Array());
-const [archiveFlights, setArchiveFlights] = useState<Array>(() => new Array());
+const [flights, setFlights] = useState<ExtendedFlight[]>(() => new Array());
+const [archiveFlights, setArchiveFlights] = useState<ExtendedFlight[]>(() => new Array());
 const [loading, setLoading] = useState(true);
 const [selected, setSelected] = useState<string | null>(null);
 const [follow, setFollow] = useState(false);
 const [isolate, setIsolate] = useState(false);
 const [view3d, setView3d] = useState(true);
 const [arff, setArff] = useState('');
-const [theme, setTheme] = useState('dark');
+const [theme, setTheme] = useState<MapTheme>('dark');
 const [overlays, setOverlays] = useState({
 thunderstorms: false,
 heavyRain: false,
@@ -42,7 +42,7 @@ useEffect(() => {
     const { flights: f } = await loadFlights(fetchSquawk);
     if (dead) return;
     const enriched = f.map((fl) => {
-    const exc = recordFlightPoint(fl.id, { t: Date.now(), lat: fl.lat, lon: fl.lon, alt: fl.alt, hdg: fl.hdg, gs: fl.gs });
+    const exc = recordFlightPoint(fl.id, { t: Date.now(), lat: fl.lat, lon: fl.lon, alt: fl.alt, hdg: fl.heading, gs: fl.gs });
     return exc && !fl.incidentNote ? { ...fl, incidentNote: exc } : fl;
     });
     setFlights(enriched);
@@ -59,26 +59,30 @@ useEffect(() => {
     .then((r) => r.json())
     .then((j) => {
     const list = Array.isArray(j.history) ? j.history : new Array<Record<string, unknown>>();
-    const mapped: Array = list.map((item: Record<string, unknown>) => ({
-    id: String(item.id || ''),
-    callsign: String(item.callsign || 'UNKNOWN'),
-    typeName: String(item.type || 'AIRCRAFT'),
+    const mapped: ExtendedFlight[] = list.map((item: Record<string, unknown>) => ({
+    id: String(item['id'] || ''),
+    callsign: String(item['callsign'] || 'UNKNOWN'),
+    typeName: String(item['type'] || 'AIRCRAFT'),
     shape: 'jet',
-    origin: String(item.origin || '---'),
-    dest: String(item.dest || '---'),
-    registration: String(item.registration || 'N/A'),
+    origin: String(item['origin'] || '---'),
+    dest: String(item['dest'] || '---'),
+    registration: String(item['registration'] || 'N/A'),
     aircraftAge: 'N/A',
     scheduledTime: '---',
     estimatedTime: '---',
-    incidentNote: String(item.incidentNote || ''),
-    acarsRaw: item.acarsRaw ? String(item.acarsRaw) : undefined,
-    lat: Number(item.lat || 0),
-    lon: Number(item.lon || 0),
-    alt: Number(item.alt || 0),
-    hdg: 0,
-    gs: Number(item.gs || 0),
-    vs: Number(item.vs || 0),
-    squawk: Number(item.squawk || 7700),
+    incidentNote: String(item['incidentNote'] || ''),
+    ...(item['acarsRaw'] ? { acarsRaw: String(item['acarsRaw']) } : {}),
+    lat: Number(item['lat'] || 0),
+    lon: Number(item['lon'] || 0),
+    alt: Number(item['alt'] || 0),
+    heading: 0,
+    icaoType: String(item['type'] || ''),
+    winglet: 'none',
+    size: 1,
+    demo: false,
+    gs: Number(item['gs'] || 0),
+    vs: Number(item['vs'] || 0),
+    squawk: Number(item['squawk'] || 7700),
     }));
     setArchiveFlights(mapped);
     })
@@ -98,7 +102,8 @@ useEffect(() => {
     if (trail.length < 2) return;
     const idx = Math.min(trail.length - 1, Math.floor((replayPct / 100) * (trail.length - 1)));
     const pt = trail[idx];
-    const updated = displayedFlights.map((f) => (f.id === selected ? { ...f, lat: pt.lat, lon: pt.lon, alt: pt.alt, hdg: pt.hdg, gs: pt.gs } : f));
+    if (!pt) return;
+    const updated = displayedFlights.map((f) => (f.id === selected ? { ...f, lat: pt.lat, lon: pt.lon, alt: pt.alt, heading: pt.hdg, gs: pt.gs } : f));
     sceneRef.current.setFlights(updated);
     }, [selected, replayPct, displayedFlights]);
     const sel = useMemo(() => displayedFlights.find((f) => f.id === selected), [selected, displayedFlights]);
@@ -116,14 +121,14 @@ useEffect(() => {
     aircraftAge: sel.aircraftAge,
     scheduledTime: sel.scheduledTime,
     estimatedTime: sel.estimatedTime,
-    incidentNote: sel.incidentNote,
+    ...(sel.incidentNote ? { incidentNote: sel.incidentNote } : {}),
     alt: Math.round(sel.alt).toLocaleString(),
     vs: (sel.vs > 0 ? '▲ +' : sel.vs < 0 ? '▼ ' : '') + Math.round(sel.vs),
     diversion: ap.name + ' (' + sel.dest + ') · ' + d + ' nm',
     squawk: sel.squawk,
     groundSpeed: String(Math.round(sel.gs)),
     airborne: sel.alt > 50,
-    acarsRaw: sel.acarsRaw,
+    ...(sel.acarsRaw ? { acarsRaw: sel.acarsRaw } : {}),
     };
     }, [sel]);
     return h('div', { className: 'fixed inset-0 bg-night text-ink' },

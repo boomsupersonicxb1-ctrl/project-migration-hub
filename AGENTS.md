@@ -42,3 +42,5 @@ use the editor.
 - Fetch the two fixed public emergency feeds through `flights.functions.ts` to avoid provider browser-origin restrictions without exposing arbitrary proxy URLs.
 
 - Keep GLB selection in src/data/aircraftModels.ts and simulated ARFF routing/rendering in src/lib/arff.ts and src/three/arff.ts; preserve imported textures and dispatch only ground incidents.
+
+- Keep the existing squawk HTTP endpoint in src/routes/api.squawk.ts so TanStack discovers it; src/src/routes is not a route directory.

@@ -3,7 +3,7 @@ export interface ClassifiedIncident {
     badge: string;
     summary: string;
     isDiverting: boolean;
-    diversionAirport?: string;
+    diversionAirport?: string | undefined;
     }
     export function classifyIncident(input: {
     squawk?: number;
@@ -19,7 +19,7 @@ export interface ClassifiedIncident {
     const divMatch = raw.match(/\b(?:DIVERT(?:ING)?\s+TO|ALTN|RTB)\s+([A-Z]{3,4})\b/);
     if (divMatch) {
     isDiverting = true;
-    diversionAirport = divMatch;
+    diversionAirport = divMatch[1];
     }
     if (raw.includes('COLLISION') || raw.includes('WING') || raw.includes('GROUND PROXIMITY') || raw.includes('RUNWAY PROXIMITY')) {
     return { category: 'GROUND INCIDENT', badge: '💥 GROUND INCIDENT', summary: 'Ground collision / wing-clip or runway proximity detected.', isDiverting: false };
