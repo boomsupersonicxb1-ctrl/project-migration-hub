@@ -19,11 +19,36 @@ g: THREE.Group;
 pos: THREE.Vector3;
 target: THREE.Vector3;
 }
-const STYLES: Record<MapTheme, string> = {
-dark: 'https://tiles.openfreemap.org/styles/dark',
-basic: 'https://tiles.openfreemap.org/styles/liberty',
-satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+const RASTER_STYLES: Record<MapTheme, Array> = {
+dark: [
+'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+],
+basic: [
+'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+],
+satellite: [
+'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+],
 };
+function buildStyle(theme: MapTheme): maplibregl.StyleSpecification {
+return {
+version: 8,
+sources: {
+base: { type: 'raster', tiles: RASTER_STYLES[theme], tileSize: 256 },
+},
+layers: [
+{
+id: 'base-layer',
+type: 'raster',
+source: 'base',
+paint: theme === 'dark' ? { 'raster-brightness-min': 0.08, 'raster-contrast': 0.25 } : {},
+},
+],
+};
+}
 function glbFor(callsign: string, shape: string): string {
 const cs = callsign.toUpperCase();
 if (cs.startsWith('UAL') && shape === 'heavy') return '/ual_7772.glb';
@@ -59,39 +84,30 @@ private is3d = true;
 private overlays: MapOverlays = { thunderstorms: false, heavyRain: false, snow: false, tfrs: false, noFlyZones: false };
 private radarTileUrl = '';
 constructor(container: HTMLElement, private onSelect: (id: string | null) => void) {
+container.style.width = '100vw';
+container.style.height = '100vh';
 this.map = new maplibregl.Map({
 container,
-style: STYLES.dark,
+style: buildStyle('dark'),
 center: [-73.82, 40.71],
-zoom: 9.8,
-pitch: 55,
-bearing: -15,
+zoom: 4.2,
+pitch: 48,
+bearing: 0,
+attributionControl: false,
 });
 this.scene.add(new THREE.AmbientLight(0xffffff, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.8);
 sun.position.set(1, 2, 1.5);
 this.scene.add(sun);
 this.map.on('style.load', () => {
-this.styleGlowingRunways();
+this.addHubBeacons();
 this.add3dLayer();
 this.applyOverlays();
 });
 this.loadRadarTimestamp();
 }
-private styleGlowingRunways() {
+private addHubBeacons() {
 try {
-for (const layer of this.map.getStyle().layers || []) {
-    }
-if (layer.id.includes('aeroway') || layer.id.includes('runway')) {
-if (layer.type === 'line') {
-this.map.setPaintProperty(layer.id, 'line-color', '#38bdf8');
-this.map.setPaintProperty(layer.id, 'line-width', 3);
-} else if (layer.type === 'fill') {
-this.map.setPaintProperty(layer.id, 'fill-color', '#0ea5e9');
-this.map.setPaintProperty(layer.id, 'fill-opacity', 0.35);
-}
-}
-}
 const pts = Object.entries(AIRPORTS).map(([code, ap]) => ({
 type: 'Feature' as const,
 properties: { code },
@@ -99,7 +115,7 @@ geometry: { type: 'Point' as const, coordinates: [ap.lon, ap.lat] },
 }));
 if (!this.map.getSource('hub-beacons')) {
 this.map.addSource('hub-beacons', { type: 'geojson', data: { type: 'FeatureCollection', features: pts } });
-this.map.addLayer({ id: 'hub-glow', type: 'circle', source: 'hub-beacons', paint: { 'circle-radius': 8, 'circle-color': '#38bdf8', 'circle-blur': 0.8, 'circle-opacity': 0.85 } });
+this.map.addLayer({ id: 'hub-glow', type: 'circle', source: 'hub-beacons', paint: { 'circle-radius': 6, 'circle-color': '#38bdf8', 'circle-blur': 0.9, 'circle-opacity': 0.7 } });
 }
 } catch { /* ignore */ }
 }
@@ -114,15 +130,7 @@ private async loadRadarTimestamp() {
     } catch { /* ignore */ }
     }
     setTheme(theme: MapTheme) {
-    if (theme === 'satellite') {
-    this.map.setStyle({
-    version: 8,
-    sources: { sat: { type: 'raster', tiles: [STYLES.satellite], tileSize: 256 } },
-    layers: [{ id: 'sat-layer', type: 'raster', source: 'sat' }],
-    });
-    } else {
-    this.map.setStyle(STYLES[theme]);
-    }
+    this.map.setStyle(buildStyle(theme));
     }
     setOverlays(next: MapOverlays) {
     this.overlays = next;
@@ -252,6 +260,6 @@ private async loadRadarTimestamp() {
     for (const [id, mk] of this.markers2d.entries()) mk.getElement().style.display = !this.is3d && (!v || this.focusId === id) ? 'block' : 'none';
     }
     zoomBy(d: number) { this.map.zoomTo(this.map.getZoom() + d, { duration: 250 }); }
-    dispatchArff(id: string) { const e = this.entries.get(id); return e ? '🚒 ARFF units dispatched to ' + e.f.callsign + ' position.' : ''; }
+    dispatchArff(id: string) { const e = this.entries.get(id); return e ? 'ARFF units dispatched to ' + e.f.callsign + ' position.' : ''; }
     dispose() { this.map.remove(); }
     }

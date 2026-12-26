@@ -140,7 +140,11 @@ useEffect(() => {
     onChangeTier: setArchiveTier,
     }),
     h(ChipBar, { flights: displayedFlights, selected, onSelect: setSelected, loading }),
-    h(ZoomControls, { onZoom: (d: number) => sceneRef.current?.zoomBy(d) }),
+    h(ZoomControls, {
+    onZoom: (d: number) => sceneRef.current?.zoomBy(d),
+    view3d,
+    onToggle3d: () => setView3d((v) => { sceneRef.current?.setTilt(!v); return !v; }),
+    }),
     hud && sel && h(HudCard, {
     data: hud,
     canDispatch: canDispatchArff(sel),
