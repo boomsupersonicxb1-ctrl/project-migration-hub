@@ -2,10 +2,9 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as airportStyleMod from '@/three/airportStyle';
 import { liveryFor } from '@/data/liveries';
-import { AIRPORTS } from '@/data/airports';
 import type { Flight } from '@/lib/flights';
-import { styleAirports, updateAirportTargets, pulseAirportTargets } from './airportStyle';
 export type MapTheme = 'dark' | 'basic' | 'satellite';
 export interface MapOverlays {
 thunderstorms: boolean;
@@ -20,26 +19,50 @@ g: THREE.Group;
 pos: THREE.Vector3;
 target: THREE.Vector3;
 }
-function buildStyle(theme: MapTheme): maplibregl.StyleSpecification | string {
+function computeNightTerminator(): GeoJSON.Feature {
+const now = new Date();
+const startOfYear = Date.UTC(now.getUTCFullYear(), 0, 1);
+const dayOfYear = (now.getTime() - startOfYear) / 86400_000;
+const decRad = (23.44 * Math.PI / 180) * Math.sin(((2 * Math.PI) / 365.25) * (dayOfYear - 81));
+const utcHours = now.getUTCHours() + now.getUTCMinutes() / 60 + now.getUTCSeconds() / 3600;
+const sunLon = (12 - utcHours) * 15;
+const nightPoleLat = decRad >= 0 ? -89.9 : 89.9;
+const ring: Array<[number, number]> = [];
+for (let lon = -180; lon <= 180; lon += 4) {
+const ha = ((lon - sunLon) * Math.PI) / 180;
+const latRad = Math.atan(-Math.cos(ha) / Math.tan(decRad || 0.001));
+ring.push([lon, Math.max(-85, Math.min(85, (latRad * 180) / Math.PI))]);
+}
+ring.push([180, nightPoleLat], [-180, nightPoleLat], ring);
+return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } };
+}
+function buildStyle(theme: MapTheme): string | maplibregl.StyleSpecification {
 if (theme === 'satellite') {
 return {
 version: 8,
 sources: {
-sat: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256 },
+sat: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 17 },
 },
 layers: [{ id: 'sat-layer', type: 'raster', source: 'sat' }],
 };
 }
 if (theme === 'basic') {
+return 'https://tiles.openfreemap.org/styles/liberty';
+}
 return {
 version: 8,
 sources: {
-osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256 },
+base: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 12 },
+labels: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 12 },
+openmaptiles: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
 },
-layers: [{ id: 'osm-layer', type: 'raster', source: 'osm' }],
+layers: [
+{ id: 'dark-base', type: 'raster', source: 'base' },
+{ id: 'dark-labels', type: 'raster', source: 'labels' },
+{ id: 'aeroway-runway', type: 'line', source: 'openmaptiles', 'source-layer': 'aeroway', filter: ['==', 'class', 'runway'], paint: { 'line-color': '#38bdf8', 'line-width': 3 } },
+{ id: 'aeroway-taxiway', type: 'line', source: 'openmaptiles', 'source-layer': 'aeroway', filter: ['==', 'class', 'taxiway'], paint: { 'line-color': '#fbbf24', 'line-width': 1.2 } },
+],
 };
-}
-return 'https://tiles.openfreemap.org/styles/dark';
 }
 function glbFor(callsign: string, shape: string): string {
 const cs = callsign.toUpperCase();
@@ -56,87 +79,79 @@ regional: 'M12 3L13.3 10L19.5 14V15.5L13.3 13.8V19L15.5 20.8V22L12 21L8.5 22V20.
 heli: 'M12 6C13.7 6 15 7.5 15 10V14L13 16V20H15V21.5H9V20H11V16L9 14V10C9 7.5 10.3 6 12 6ZM4 10H20V11.5H4V10Z',
 prop: 'M12 3L13.2 9.5L20 12V13.5L13.2 12.2V19L16 20.8V22L12 21L8 22V20.8L10.8 19V12.2L4 13.5V12L10.8 9.5L12 3Z',
 };
-const d = paths[shape] || paths['jet'];
+const d = paths[shape] || paths.jet;
 return 'data:image/svg+xml;utf8,' + encodeURIComponent(
 ''
 );
 }
 export class MapScene {
-private map: maplibregl.Map;
-private scene = new THREE.Scene();
-private camera = new THREE.Camera();
-private renderer!: THREE.WebGLRenderer;
-private loader = new GLTFLoader();
-private entries = new Map<string, Entry>();
-private markers2d = new Map<string, maplibregl.Marker>();
-private focusId: string | null = null;
-private follow = false;
-private isolate = false;
-private is3d = true;
-private overlays: MapOverlays = { thunderstorms: false, heavyRain: false, snow: false, tfrs: false, noFlyZones: false };
-private radarTileUrl = '';
-constructor(container: HTMLElement, private onSelect: (id: string | null) => void) {
-maplibregl.setWorkerUrl('/maplibre-worker.mjs');
-maplibregl.setWorkerCount(2);
-container.style.width = '100vw';
-container.style.height = '100vh';
-this.map = new maplibregl.Map({
-container,
-style: buildStyle('dark'),
-center: [-30, 35],
-zoom: 2.1,
-pitch: 55,
-maxZoom: 18,
-bearing: 0,
-attributionControl: false,
-});
-this.scene.add(new THREE.AmbientLight(0xffffff, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 1.8);
-sun.position.set(1, 2, 1.5);
-this.scene.add(sun);
-this.map.on('style.load', () => {
-this.map.setProjection({ type: 'globe' });
-this.map.setSky({
-'sky-color': '#070d1b',
-'horizon-color': '#38bdf8',
-'fog-color': '#1e3a8a',
-'sky-horizon-blend': 0.8,
-'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.85, 6, 0.65, 12, 0],
-});
-styleAirports(this.map);
-updateAirportTargets(this.map, [...this.entries.values()].map((e) => e.f));
-this.addHubBeacons();
-this.add3dLayer();
-this.applyOverlays();
-const canvas = this.map.getCanvas();
-canvas.dataset['projection'] = String(this.map.getProjection().type);
-canvas.dataset['airportGlow'] = String(!!this.map.getLayer('sq-runway-bloom'));
-canvas.dataset['mapReady'] = 'true';
-});
-this.map.on('moveend', () => {
-this.map.getCanvas().dataset['zoom'] = String(this.map.getZoom());
-});
-this.map.on('movestart', () => { this.map.getCanvas().dataset['tilesReady'] = 'false'; });
-this.map.on('idle', () => { this.map.getCanvas().dataset['tilesReady'] = 'true'; });
-this.map.on('render', () => {
-this.map.getCanvas().dataset['tilesReady'] = String(this.map.areTilesLoaded() && !this.map.isMoving());
-});
-this.loadRadarTimestamp();
-}
-private addHubBeacons() {
-try {
-const pts = Object.entries(AIRPORTS).map(([code, ap]) => ({
-type: 'Feature' as const,
-properties: { code },
-geometry: { type: 'Point' as const, coordinates: [ap.lon, ap.lat] },
-}));
-if (!this.map.getSource('hub-beacons')) {
-this.map.addSource('hub-beacons', { type: 'geojson', data: { type: 'FeatureCollection', features: pts } });
-this.map.addLayer({ id: 'hub-glow', type: 'circle', source: 'hub-beacons', paint: { 'circle-radius': 6, 'circle-color': '#38bdf8', 'circle-blur': 0.85, 'circle-opacity': 0.8 } });
-}
-} catch { /* ignore */ }
-}
-private async loadRadarTimestamp() {
+    private map: maplibregl.Map;
+    private scene = new THREE.Scene();
+    private camera = new THREE.Camera();
+    private renderer!: THREE.WebGLRenderer;
+    private loader = new GLTFLoader();
+    private entries = new Map<string, Entry>();
+    private markers2d = new Map<string, maplibregl.Marker>();
+    private focusId: string | null = null;
+    private follow = false;
+    private isolate = false;
+    private is3d = true;
+    private overlays: MapOverlays = { thunderstorms: false, heavyRain: false, snow: false, tfrs: false, noFlyZones: false };
+    private radarTileUrl = '';
+    private liveTfrs: Array<GeoJSON.Feature> =;
+    private liveNoFly: Array<GeoJSON.Feature> =;
+    private solarTimer: ReturnType;
+    constructor(container: HTMLElement, private onSelect: (id: string | null) => void) {
+    container.style.width = '100vw';
+    container.style.height = '100vh';
+    this.map = new maplibregl.Map({ container, style: buildStyle('dark'), center: [-30, 35], zoom: 2.1, pitch: 42, bearing: 0, attributionControl: false });
+    this.scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    sun.position.set(1, 2, 1.5);
+    this.scene.add(sun);
+    this.map.on('style.load', () => {
+    try {
+    const m = this.map as unknown as { setProjection?: (p: { type: string }) => void; setSky?: (s: Record<string, unknown>) => void };
+    m.setProjection?.({ type: 'globe' });
+    m.setSky?.({ 'atmosphere-color': '#1e3a8a', 'atmosphere-halo-color': '#38bdf8', 'atmosphere-intensity': 0.85 });
+    } catch { /* ignore / }
+    try {
+    const fn = Object.values(airportStyleMod).find((v) => typeof v === 'function');
+    if (fn) (fn as (m: unknown) => void)(this.map);
+    } catch { / ignore */ }
+    this.addDayNightLayer();
+    this.add3dLayer();
+    this.applyOverlays();
+    });
+    this.solarTimer = setInterval(() => this.updateDayNight(), 60_000);
+    this.loadRadarTimestamp();
+    this.loadLiveAirspace();
+    }
+    private addDayNightLayer() {
+    try {
+    if (this.map.getSource('solar-night')) return;
+    this.map.addSource('solar-night', { type: 'geojson', data: computeNightTerminator() });
+    this.map.addLayer({ id: 'solar-night-fill', type: 'fill', source: 'solar-night', paint: { 'fill-color': '#02050c', 'fill-opacity': 0.42 } });
+    this.map.addLayer({ id: 'solar-twilight-line', type: 'line', source: 'solar-night', paint: { 'line-color': '#f59e0b', 'line-width': 1.5, 'line-opacity': 0.55 } });
+    } catch { /* ignore */ }
+    }
+    private updateDayNight() {
+    try {
+    const src = this.map.getSource('solar-night') as maplibregl.GeoJSONSource | undefined;
+    src?.setData(computeNightTerminator());
+    } catch { /* ignore */ }
+    }
+    private async loadLiveAirspace() {
+    try {
+    const r = await fetch('/api/squawk?airspace=1');
+    if (!r.ok) return;
+    const j = await r.json();
+    if (Array.isArray(j.tfrs)) this.liveTfrs = j.tfrs;
+    if (Array.isArray(j.noFlyZones)) this.liveNoFly = j.noFlyZones;
+    this.applyOverlays();
+    } catch { /* ignore */ }
+    }
+    private async loadRadarTimestamp() {
     try {
     const r = await fetch('https://api.rainviewer.com/public/weather-maps.json');
     const j = await r.json();
@@ -146,54 +161,36 @@ private async loadRadarTimestamp() {
     this.applyOverlays();
     } catch { /* ignore */ }
     }
-    setTheme(theme: MapTheme) {
-    this.map.setStyle(buildStyle(theme));
-    }
-    setOverlays(next: MapOverlays) {
-    this.overlays = next;
-    this.applyOverlays();
-    }
+    setTheme(theme: MapTheme) { this.map.setStyle(buildStyle(theme)); }
+    setOverlays(next: MapOverlays) { this.overlays = next; this.applyOverlays(); }
     private applyOverlays() {
     if (!this.map.isStyleLoaded()) return;
     const hasWeather = this.overlays.thunderstorms || this.overlays.heavyRain || this.overlays.snow;
     if (this.map.getLayer('wx-radar')) this.map.removeLayer('wx-radar');
     if (this.map.getSource('wx-radar')) this.map.removeSource('wx-radar');
     if (hasWeather && this.radarTileUrl) {
-    this.map.addSource('wx-radar', { type: 'raster', tiles: [this.radarTileUrl], tileSize: 256 });
+    this.map.addSource('wx-radar', { type: 'raster', tiles: [this.radarTileUrl], tileSize: 256, maxzoom: 10 });
     const hue = this.overlays.snow ? 195 : this.overlays.thunderstorms ? -35 : 0;
     this.map.addLayer({ id: 'wx-radar', type: 'raster', source: 'wx-radar', paint: { 'raster-opacity': 0.68, 'raster-hue-rotate': hue, 'raster-saturation': 0.5 } });
     }
     if (this.map.getLayer('airspace-fill')) this.map.removeLayer('airspace-fill');
     if (this.map.getLayer('airspace-line')) this.map.removeLayer('airspace-line');
     if (this.map.getSource('airspace-zones')) this.map.removeSource('airspace-zones');
-    const features = new Array<GeoJSON.Feature>();
-    if (this.overlays.noFlyZones) {
-    features.push(
-    { type: 'Feature', properties: { kind: 'NO-FLY' }, geometry: { type: 'Polygon', coordinates: [[[-77.08, 38.88], [-77.00, 38.88], [-77.00, 38.92], [-77.08, 38.92], [-77.08, 38.88]]] } },
-    { type: 'Feature', properties: { kind: 'NO-FLY' }, geometry: { type: 'Polygon', coordinates: [[[-0.16, 51.49], [-0.11, 51.49], [-0.11, 51.52], [-0.16, 51.52], [-0.16, 51.49]]] } },
-    );
-    }
-    if (this.overlays.tfrs) {
-    features.push(
-    { type: 'Feature', properties: { kind: 'TFR' }, geometry: { type: 'Polygon', coordinates: [[[-74.05, 40.68], [-73.92, 40.68], [-73.92, 40.78], [-74.05, 40.78], [-74.05, 40.68]]] } },
-    { type: 'Feature', properties: { kind: 'TFR' }, geometry: { type: 'Polygon', coordinates: [[[-118.46, 33.91], [-118.35, 33.91], [-118.35, 33.98], [-118.46, 33.98], [-118.46, 33.91]]] } },
-    );
-    }
+    const features: Array<GeoJSON.Feature> =;
+    if (this.overlays.noFlyZones) features.push(...this.liveNoFly);
+    if (this.overlays.tfrs) features.push(...this.liveTfrs);
     if (features.length > 0) {
     this.map.addSource('airspace-zones', { type: 'geojson', data: { type: 'FeatureCollection', features } });
-    this.map.addLayer({ id: 'airspace-fill', type: 'fill', source: 'airspace-zones', paint: { 'fill-color': '#ff3b30', 'fill-opacity': 0.22 } });
-    this.map.addLayer({ id: 'airspace-line', type: 'line', source: 'airspace-zones', paint: { 'line-color': '#ff6b5b', 'line-width': 2 } });
+    this.map.addLayer({ id: 'airspace-fill', type: 'fill', source: 'airspace-zones', paint: { 'fill-color': '#ef4444', 'fill-opacity': 0.24 } });
+    this.map.addLayer({ id: 'airspace-line', type: 'line', source: 'airspace-zones', paint: { 'line-color': '#f87171', 'line-width': 2 } });
     }
     }
     private add3dLayer() {
     if (this.map.getLayer('aircraft-3d')) return;
     this.map.addLayer({
     id: 'aircraft-3d', type: 'custom', renderingMode: '3d',
-    onAdd: (_m, gl) => {
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.map.getCanvas(), context: gl, antialias: true });
-    this.renderer.autoClear = false;
-    },
-render: (_gl, options) => {
+    onAdd: (_m, gl) => { this.renderer = new THREE.WebGLRenderer({ canvas: this.map.getCanvas(), context: gl, antialias: true }); this.renderer.autoClear = false; },
+    render: (_gl, matrix) => {
     for (const e of this.entries.values()) {
     e.pos.lerp(e.target, 0.15);
     e.g.position.copy(e.pos);
@@ -203,24 +200,17 @@ render: (_gl, options) => {
     const cur = this.entries.get(this.focusId);
     if (cur) this.map.setCenter([cur.f.lon, cur.f.lat]);
     }
-this.camera.projectionMatrix = new THREE.Matrix4().fromArray(options.defaultProjectionData.fallbackMatrix);
-if (this.map.isStyleLoaded()) pulseAirportTargets(this.map, performance.now() / 1000, !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this.camera.projectionMatrix = new THREE.Matrix4().fromArray(matrix);
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
     this.map.triggerRepaint();
     },
     });
     }
-async setFlights(list: Flight[]) {
-updateAirportTargets(this.map, list);
+    async setFlights(list: Array) {
     const keep = new Set(list.map((f) => f.id));
     for (const [id, e] of this.entries.entries()) {
-    if (!keep.has(id)) {
-    this.scene.remove(e.g);
-    this.entries.delete(id);
-    this.markers2d.get(id)?.remove();
-    this.markers2d.delete(id);
-    }
+    if (!keep.has(id)) { this.scene.remove(e.g); this.entries.delete(id); this.markers2d.get(id)?.remove(); this.markers2d.delete(id); }
     }
     for (const f of list) {
     const mc = maplibregl.MercatorCoordinate.fromLngLat([f.lon, f.lat], Math.max(80, f.alt * 0.3048));
@@ -230,23 +220,14 @@ updateAirportTargets(this.map, list);
     if (!e) {
     const g = new THREE.Group();
     const liv = liveryFor(f.callsign);
-    this.loader.load(glbFor(f.callsign, f.shape), (gltf) => {
-    g.add(gltf.scene);
-    }, undefined, () => {
-    const box = new THREE.Mesh(new THREE.BoxGeometry(2, 0.4, 2.4), new THREE.MeshStandardMaterial({ color: liv.top }));
-    g.add(box);
-    });
+    this.loader.load(glbFor(f.callsign, f.shape), (gltf) => { g.add(gltf.scene); }, undefined, () => { g.add(new THREE.Mesh(new THREE.BoxGeometry(2, 0.4, 2.4), new THREE.MeshStandardMaterial({ color: liv.fuselage }))); });
     g.scale.set(sc, sc, sc);
     g.position.copy(target);
     this.scene.add(g);
     e = { f, g, pos: target.clone(), target };
     this.entries.set(f.id, e);
-    } else {
-    e.f = f;
-    e.target.copy(target);
-    e.g.scale.set(sc, sc, sc);
-    }
-e.g.rotation.set(Math.PI / 2, (-f.heading * Math.PI) / 180, 0);
+    } else { e.f = f; e.target.copy(target); e.g.scale.set(sc, sc, sc); }
+    e.g.rotation.set(Math.PI / 2, (-f.hdg * Math.PI) / 180, 0);
     let mk = this.markers2d.get(f.id);
     if (!mk) {
     const el = document.createElement('img');
@@ -258,27 +239,15 @@ e.g.rotation.set(Math.PI / 2, (-f.heading * Math.PI) / 180, 0);
     mk = new maplibregl.Marker({ element: el, rotationAlignment: 'map' }).setLngLat([f.lon, f.lat]).addTo(this.map);
     this.markers2d.set(f.id, mk);
     }
-mk.setLngLat([f.lon, f.lat]).setRotation(f.heading);
+    mk.setLngLat([f.lon, f.lat]).setRotation(f.hdg);
     mk.getElement().style.display = !this.is3d && (!this.isolate || this.focusId === f.id) ? 'block' : 'none';
     }}
     flyToAirport(lat: number, lon: number) { this.map.flyTo({ center: [lon, lat], zoom: 13.5, pitch: this.is3d ? 62 : 0, duration: 1400 }); }
-    setFocus(id: string | null) {
-    this.focusId = id;
-    if (!id) return;
-    const e = this.entries.get(id);
-    if (e) this.map.flyTo({ center: [e.f.lon, e.f.lat], zoom: 12.2, pitch: this.is3d ? 62 : 0, duration: 1200 });
-    }
-    setTilt(v: boolean) {
-    this.is3d = v;
-    this.map.easeTo({ pitch: v ? 60 : 0, duration: 600 });
-    for (const [id, mk] of this.markers2d.entries()) mk.getElement().style.display = !v && (!this.isolate || this.focusId === id) ? 'block' : 'none';
-    }
+    setFocus(id: string | null) { this.focusId = id; const e = id ? this.entries.get(id) : null; if (e) this.map.flyTo({ center: [e.f.lon, e.f.lat], zoom: 12.2, pitch: this.is3d ? 62 : 0, duration: 1200 }); }
+    setTilt(v: boolean) { this.is3d = v; this.map.easeTo({ pitch: v ? 60 : 0, duration: 600 }); for (const [id, mk] of this.markers2d.entries()) mk.getElement().style.display = !v && (!this.isolate || this.focusId === id) ? 'block' : 'none'; }
     setFollow(v: boolean) { this.follow = v; }
-    setIsolate(v: boolean) {
-    this.isolate = v;
-    for (const [id, mk] of this.markers2d.entries()) mk.getElement().style.display = !this.is3d && (!v || this.focusId === id) ? 'block' : 'none';
-    }
+    setIsolate(v: boolean) { this.isolate = v; for (const [id, mk] of this.markers2d.entries()) mk.getElement().style.display = !this.is3d && (!v || this.focusId === id) ? 'block' : 'none'; }
     zoomBy(d: number) { this.map.zoomTo(this.map.getZoom() + d, { duration: 250 }); }
     dispatchArff(id: string) { const e = this.entries.get(id); return e ? 'ARFF units dispatched to ' + e.f.callsign + ' position.' : ''; }
-    dispose() { this.map.remove(); }
+    dispose() { clearInterval(this.solarTimer); this.map.remove(); }
     }
