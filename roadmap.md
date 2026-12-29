@@ -1,10 +1,8 @@
 # Current tasks
-- [x] Restore OpenFreeMap vector globe, supported atmosphere, and cyan/amber aeroway glow.
-- [x] Verify airport detail at regional/high zoom and after map-style changes.
-- [x] Repair compiler errors preventing the restored map from updating.
+- [ ] Connect the existing Supabase tables to ACARS & ATC, airport selection, audio, and live messages.
+- [ ] Add password-protected, phone-friendly /admin with server-verified feed edits.
+- [ ] Verify panel, admin protection, tests, and unchanged map controls.
+- [ ] External Supabase setup: owner must run the supplied permissions/Realtime/sign-in-attempt SQL.
 
-## Earlier feature verification (separate from this map restoration)
-- [ ] Keep server-side 7700/7600/7500 feeds and non-7700 callsign tracking working together.
-- [ ] Verify registration, age, ETA, Live ATC controls, map controls, and demo fallback in tests and the preview.
-- [ ] Recheck the previously added GLB aircraft, airport glow, compact card, and simulated ARFF dispatch in the preview.
-- [ ] Publishing waits on the owner's decision.
+## Earlier feature verification
+- [ ] Published-site verification waits on publishing.
