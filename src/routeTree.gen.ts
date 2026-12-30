@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as Squawk3D_by_Runway_ReportDothtmlRouteImport } from './routes/Squawk3D_by_Runway_Report[.]html'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as ApiSquawkRouteImport } from './routes/api.squawk'
 
 const IndexRoute = IndexRouteImport.update({
@@ -24,6 +25,11 @@ const Squawk3D_by_Runway_ReportDothtmlRoute =
     path: '/Squawk3D_by_Runway_Report.html',
     getParentRoute: () => rootRouteImport,
   } as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSquawkRoute = ApiSquawkRouteImport.update({
   id: '/api/squawk',
   path: '/api/squawk',
@@ -33,30 +39,39 @@ const ApiSquawkRoute = ApiSquawkRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/Squawk3D_by_Runway_Report.html': typeof Squawk3D_by_Runway_ReportDothtmlRoute
+  '/admin': typeof AdminRoute
   '/api/squawk': typeof ApiSquawkRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/Squawk3D_by_Runway_Report.html': typeof Squawk3D_by_Runway_ReportDothtmlRoute
+  '/admin': typeof AdminRoute
   '/api/squawk': typeof ApiSquawkRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/Squawk3D_by_Runway_Report.html': typeof Squawk3D_by_Runway_ReportDothtmlRoute
+  '/admin': typeof AdminRoute
   '/api/squawk': typeof ApiSquawkRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/Squawk3D_by_Runway_Report.html' | '/api/squawk'
+  fullPaths: '/' | '/Squawk3D_by_Runway_Report.html' | '/admin' | '/api/squawk'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/Squawk3D_by_Runway_Report.html' | '/api/squawk'
-  id: '__root__' | '/' | '/Squawk3D_by_Runway_Report.html' | '/api/squawk'
+  to: '/' | '/Squawk3D_by_Runway_Report.html' | '/admin' | '/api/squawk'
+  id:
+    | '__root__'
+    | '/'
+    | '/Squawk3D_by_Runway_Report.html'
+    | '/admin'
+    | '/api/squawk'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   Squawk3D_by_Runway_ReportDothtmlRoute: typeof Squawk3D_by_Runway_ReportDothtmlRoute
+  AdminRoute: typeof AdminRoute
   ApiSquawkRoute: typeof ApiSquawkRoute
 }
 
@@ -76,6 +91,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Squawk3D_by_Runway_ReportDothtmlRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/squawk': {
       id: '/api/squawk'
       path: '/api/squawk'
@@ -89,6 +111,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   Squawk3D_by_Runway_ReportDothtmlRoute: Squawk3D_by_Runway_ReportDothtmlRoute,
+  AdminRoute: AdminRoute,
   ApiSquawkRoute: ApiSquawkRoute,
 }
 export const routeTree = rootRouteImport
